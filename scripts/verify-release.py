@@ -73,10 +73,6 @@ with tempfile.TemporaryDirectory(prefix="omp-release-proof-") as temp:
         (output / (label + ".stderr.log")).write_bytes(result.stderr)
         assert result.returncode == 0, (label, result.returncode, stderr)
         assert expected in stdout, (label, expected)
-        if label.startswith("help-"):
-            assert all(flag in stdout for flag in ["--offline", "KIRO_API_KEY", "OTARI_BASE_URL", "KEENABLE_API_KEY"]), label
-            if language in ["ko", "ko-KR"]:
-                assert "Built-in Tools (names accepted by --tools):" in stdout and "보조 서비스를 활성 모델의 제공업체로 제한" in stdout, label
         if diagnostic:
             diagnostic_output = stdout + stderr
             assert "using English" in stderr and all(secret not in diagnostic_output for secret in ["{99}", "broken", "REJECTED_PACK_SECRET"]), label

@@ -100,6 +100,19 @@ if ($SkipBuild) {
     Invoke-Checked 'git' @('-C', $source, '-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', 'checkout', '--detach', 'FETCH_HEAD')
     $commit = Read-Checked 'git' @('-C', $source, 'rev-parse', 'HEAD')
     if ($commit -cne $manifest.upstreamCommit) { throw 'Reconstructed upstream commit mismatch.' }
+    Push-Location $source
+    try {
+        Invoke-Checked 'bun' @('install', '--frozen-lockfile', '--ignore-scripts')
+        $viewerManifest = Join-Path $source 'packages/coding-agent/src/export/html/viewer.generated.json'
+        $collabManifestPath = Join-Path $source 'packages/collab-web/package.json'
+        if (-not (Test-Path -LiteralPath $viewerManifest -PathType Leaf) -and (Test-Path -LiteralPath $collabManifestPath -PathType Leaf)) {
+            $collabManifest = $jsonParser.DeserializeObject([IO.File]::ReadAllText($collabManifestPath))
+            if ($collabManifest.ContainsKey('scripts') -and $collabManifest['scripts'] -is [Collections.IDictionary] -and
+                $collabManifest['scripts']['gen:export-viewer'] -is [string]) {
+                Invoke-Checked 'bun' @('--cwd=packages/collab-web', 'run', 'gen:export-viewer', '--write')
+            }
+        }
+    } finally { Pop-Location }
     Invoke-Checked 'git' @('-C', $source, 'apply', '--binary', '--whitespace=nowarn', (Join-Path $Root 'source/omp-language-pack.patch'))
     $sourceLocales = Join-Path $source 'packages/utils/src/locales'
     [void](New-Item -ItemType Directory -Path $sourceLocales -Force)
@@ -143,12 +156,11 @@ if ($SkipBuild) {
     $package = Get-Content -LiteralPath $packageJson -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($package.name -cne $packageName -or $package.version -cne $packageVersion) { throw 'Native archive package identity mismatch.' }
     $nativeDir = Join-Path $source 'packages/natives/native'
-    foreach ($variant in @('baseline', 'modern')) {
-        $name = "pi_natives.win32-x64-$variant.node"
-        if ($members -cnotcontains "package/$name") {
-            if ($variant -eq 'baseline') { throw "Native archive lacks $name." }
-            continue
-        }
+    $nativeNames = @('pi_natives.win32-x64-baseline.node', 'pi_natives.win32-x64-modern.node', 'pi_natives.win32-x64.node')
+    if ($members -cnotcontains 'package/pi_natives.win32-x64-baseline.node' -and
+        $members -cnotcontains 'package/pi_natives.win32-x64.node') { throw 'Native archive lacks a compatible Windows x64 addon.' }
+    foreach ($name in $nativeNames) {
+        if ($members -cnotcontains "package/$name") { continue }
         Export-TarMember $archive "package/$name" (Join-Path $nativeDir $name)
     }
     Push-Location $source

@@ -107,6 +107,16 @@ await command(["git", "-C", source, "-c", "core.autocrlf=false", "checkout", "--
 if ((await command(["git", "-C", source, "rev-parse", "HEAD"], root, process.env, true)).stdout.trim() !== manifest.upstreamCommit) {
 	throw new Error("Reconstructed upstream commit mismatch.");
 }
+await command([process.execPath, "install", "--frozen-lockfile", "--ignore-scripts"], source);
+if (!(await Bun.file(path.join(source, "packages/coding-agent/src/export/html/viewer.generated.json")).exists()) &&
+	await Bun.file(path.join(source, "packages/collab-web/package.json")).exists()) {
+	const collabManifest = await json(path.join(source, "packages/collab-web/package.json"));
+	const scripts = collabManifest.scripts;
+	if (typeof scripts === "object" && scripts !== null && "gen:export-viewer" in scripts &&
+		typeof scripts["gen:export-viewer"] === "string") {
+		await command([process.execPath, "--cwd=packages/collab-web", "run", "gen:export-viewer", "--write"], source);
+	}
+}
 await command(["git", "-C", source, "apply", "--binary", "--whitespace=nowarn", path.join(root, "source/omp-language-pack.patch")]);
 const sourceLocales = path.join(source, "packages/utils/src/locales");
 await fs.mkdir(sourceLocales, { recursive: true });
@@ -168,10 +178,13 @@ const nativeDir = path.join(source, "packages/natives/native");
 await fs.mkdir(nativeDir, { recursive: true });
 const nativeNames = process.arch === "arm64"
 	? ["pi_natives.darwin-arm64.node"]
-	: ["pi_natives.darwin-x64-baseline.node", "pi_natives.darwin-x64-modern.node"];
+	: ["pi_natives.darwin-x64-baseline.node", "pi_natives.darwin-x64-modern.node", "pi_natives.darwin-x64.node"];
+const compatibleNative = process.arch === "arm64"
+	? seen.has("package/pi_natives.darwin-arm64.node")
+	: seen.has("package/pi_natives.darwin-x64-baseline.node") || seen.has("package/pi_natives.darwin-x64.node");
+if (!compatibleNative) throw new Error("Native archive lacks a compatible macOS addon.");
 for (const name of nativeNames) {
-	if (name.endsWith("-modern.node") && !seen.has(`package/${name}`)) continue;
-	await exportMember(`package/${name}`, path.join(nativeDir, name));
+	if (seen.has(`package/${name}`)) await exportMember(`package/${name}`, path.join(nativeDir, name));
 }
 await command([process.execPath, "scripts/build-localized.ts"], source);
 const kit = path.join(stage, "update");
