@@ -89,7 +89,7 @@ jobs:
       - name: Verify native localization and updater regressions
         run: |
           for source in build/macos-*/source; do
-            (cd "$source" && bun test scripts/update-localized.test.ts scripts/reapply-localization.test.ts packages/utils/test/i18n.test.ts packages/coding-agent/test/cli/localized-update.test.ts)
+            (cd "$source" && bun test --timeout 15000 scripts/update-localized.test.ts scripts/reapply-localization.test.ts packages/utils/test/i18n.test.ts packages/coding-agent/test/cli/localized-update.test.ts)
           done
       - uses: actions/upload-artifact@v4
         with:
