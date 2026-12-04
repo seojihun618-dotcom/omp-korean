@@ -4,7 +4,7 @@ Windows x64 및 macOS Apple Silicon·Intel용 omp 언어팩 배포판입니다. 
 
 - 최신 배포: **[19.4.1-ko.2 — 19.4.3 업데이트 오류 수정](https://github.com/seojihun618-dotcom/omp-korean/releases/tag/v19.4.1-ko.2)**
 - 기반 omp: **19.4.1**
-- 지원 대상: **Windows x64 / Windows PowerShell 5.1 이상**, **macOS arm64·x64**. macOS 실제 빌드·설치 성공 여부는 해당 릴리스의 Actions 결과를 확인하세요.
+- 지원 대상: **Windows x64 / Windows PowerShell 5.1 이상**, **macOS arm64·x64**. 세 플랫폼 빌드·설치 검사를 통과했습니다. [검증 결과](https://github.com/seojihun618-dotcom/omp-korean/actions/runs/47326484031)
 - 일반 사용자 실행: Bun·Node.js·Git 설치 불필요
 - 원본 프로젝트: <https://github.com/can1357/oh-my-pi>
 
@@ -18,6 +18,8 @@ Windows x64 및 macOS Apple Silicon·Intel용 omp 언어팩 배포판입니다. 
 - import 별칭·기본·namespace import와 worker 반환 형태 변경을 처리하며 초기화 순서 검사를 유지합니다.
 - 새 daemon 구조에서도 Windows 임시 폴더의 제한된 잠금 해제 대기를 유지합니다.
 - 외부 언어팩 **10,789개 항목**과 사용자 언어팩·인증·설정·세션 보존 정책은 그대로입니다.
+
+공개 Windows 설치 주소에서 설치 후 `omp update`로 **19.4.3 전환과 한영 명령 8개·언어팩 보존을 확인**했습니다.
 
 [변경 사항과 배포 파일](https://github.com/seojihun618-dotcom/omp-korean/releases/tag/v19.4.1-ko.2)
 
@@ -46,6 +48,7 @@ GitHub Actions가 생성한 **Releases의 install.ps1**에는 해당 저장소 �
 
 ```powershell
 (Get-Command omp).Source
+omp update
 omp --version
 omp --help
 ```
@@ -68,7 +71,7 @@ Releases에서 `omp-korean-19.4.1-ko.2-windows-x64.zip`을 내려받아 압축�
 
 ### macOS: 터미널로 설치
 
-**해당 버전의 macOS 파일이 포함된 릴리스가 게시된 후** 사용할 수 있습니다. Apple Silicon은 `arm64`, Intel 맥은 `x64` 파일을 자동 선택합니다.
+Apple Silicon은 `arm64`, Intel 맥은 `x64` 파일을 자동 선택합니다.
 
 ```sh
 curl -fL https://github.com/seojihun618-dotcom/omp-korean/releases/latest/download/install.sh -o install-omp-korean.sh
