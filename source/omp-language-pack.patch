@@ -21703,6 +21703,25 @@ index 8230d8f8..4f0d4b5d 100644
  		}
  	}
  
+diff --git a/packages/coding-agent/src/session/session-move-notice.ts b/packages/coding-agent/src/session/session-move-notice.ts
+index 35eebaa1..35c5ec08 100644
+--- a/packages/coding-agent/src/session/session-move-notice.ts
++++ b/packages/coding-agent/src/session/session-move-notice.ts
+@@ -15,12 +15,12 @@ import type { AgentSession } from "./agent-session";
+ export const SESSION_MOVE_MESSAGE_TYPE = "session-move";
+ 
+ /** Where a session moved from and to; both are absolute, resolved directories. */
+-export interface SessionMoveDetails {
++export type SessionMoveDetails = {
+ 	/** Directory the session left. */
+ 	readonly fromCwd: string;
+ 	/** Directory the session now runs in. */
+ 	readonly cwd: string;
+-}
++};
+ 
+ /** Render the model-facing notice text for a move. */
+ export function renderSessionMoveNotice(details: SessionMoveDetails): string {
 diff --git a/packages/coding-agent/src/session/settings.ts b/packages/coding-agent/src/session/settings.ts
 index 28937480..29c9fc6a 100644
 --- a/packages/coding-agent/src/session/settings.ts
@@ -50969,6 +50988,19 @@ index 00000000..a5bc157b
 +	}
 +}
 +console.log(`Localized executable built: ${outfile}`);
+diff --git a/scripts/ci-release-build-binaries.ts b/scripts/ci-release-build-binaries.ts
+index a02512bd..2709d532 100644
+--- a/scripts/ci-release-build-binaries.ts
++++ b/scripts/ci-release-build-binaries.ts
+@@ -50,7 +50,7 @@ const targets: BinaryTarget[] = [
+ 		id: "linux-musl-x64",
+ 		platform: "linux",
+ 		arch: "x64",
+-		target: "bun-linux-x64-musl-baseline",
++		target: "bun-linux-x64-baseline-musl",
+ 		outfile: "packages/coding-agent/binaries/omp-linux-musl-x64",
+ 	},
+ 	{
 diff --git a/scripts/extract-locales.ts b/scripts/extract-locales.ts
 new file mode 100644
 index 00000000..26401be6
@@ -52654,16 +52686,16 @@ index 00000000..f482df88
 +}
 diff --git a/scripts/reapply-localization.test.ts b/scripts/reapply-localization.test.ts
 new file mode 100644
-index 00000000..16517499
+index 00000000..34d44189
 --- /dev/null
 +++ b/scripts/reapply-localization.test.ts
-@@ -0,0 +1,1311 @@
+@@ -0,0 +1,1893 @@
 +import { describe, expect, it } from "bun:test";
 +import { execFileSync } from "node:child_process";
 +import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 +import { tmpdir } from "node:os";
 +import { dirname, resolve } from "node:path";
-+import { ts } from "ts-morph";
++import { Project, ts } from "ts-morph";
 +import { createTranslator } from "../packages/utils/src/i18n-core";
 +import {
 +	applyLocalizationReference,
@@ -52833,7 +52865,7 @@ index 00000000..16517499
 +	return exported as T;
 +}
 +
-+function executeInitializedCli(source: string, argv: string[]): string[] {
++function executeInitializedCli(source: string, argv: string[], modules: Record<string, string> = {}): string[] {
 +	const directory = mkdtempSync(resolve(tmpdir(), "omp-init-cli-"));
 +	function put(name: string, text: string): void {
 +		mkdirSync(dirname(resolve(directory, name)), { recursive: true });
@@ -52879,6 +52911,7 @@ index 00000000..16517499
 +globalThis.fixture.events.push("lifecycle:ko");
 +export function stopPendingStartupComposer() { globalThis.fixture.events.push("cleanup"); }`,
 +		);
++		for (const [file, text] of Object.entries(modules)) put(file, text);
 +		put(
 +			"harness.ts",
 +			`import { runCli } from "./cli";
@@ -52984,30 +53017,526 @@ index 00000000..16517499
 +		expect(executeInitializedCli(output, [])).toEqual(["init:start", "init:done", "startup:ko", "main:ko"]);
 +	});
 +
++	it("preserves returned worker dispatch without initializing a worker", () => {
++		for (const returned of ["return runWorkerEntrypoint(argv[0]);", "return await runWorkerEntrypoint(argv[0]);"]) {
++			const cli = cliFixture.replace("await runWorkerEntrypoint(argv[0]);\n\t\treturn;", returned);
++			const once = initializeLocalizationCli(cli);
++			expect(initializeLocalizationCli(once)).toBe(once);
++			expect(executeInitializedCli(once, ["--worker"])).toEqual(["worker"]);
++			expect(executeInitializedCli(once, [])).toEqual(["init:start", "init:done", "startup:ko", "main:ko"]);
++		}
++	});
++
 +	it("defers lifecycle loading until the ordinary CLI is localized and retains cleanup", () => {
 +		for (const local of ["stopPendingStartupComposer", "stopFrame"]) {
 +			const cli = `import { stopPendingStartupComposer as ${local} } from "./modes/startup-frame";
-+${cliFixture.replace(
-+				"if (isWorkerHostSelector(argv[0]))",
-+				"const isWorker = isWorkerHostSelector(argv[0]);\n\tif (isWorker)",
-+			).replace('await import("./main");', `try { await import("./main"); } finally { ${local}(); }`)}`;
++${cliFixture
++	.replace("if (isWorkerHostSelector(argv[0]))", "const isWorker = isWorkerHostSelector(argv[0]);\n\tif (isWorker)")
++	.replace('await import("./main");', `try { await import("./main"); } finally { ${local}(); }`)}`;
 +			const once = initializeLocalizationCli(cli);
 +			const twice = initializeLocalizationCli(once);
 +			expect(twice).toBe(once);
 +			expect(executeInitializedCli(twice, ["--worker"])).toEqual(["worker"]);
 +			expect(executeInitializedCli(twice, [])).toEqual([
-+				"init:start", "init:done", "lifecycle:ko", "startup:ko", "main:ko", "cleanup",
++				"init:start",
++				"init:done",
++				"lifecycle:ko",
++				"startup:ko",
++				"main:ko",
++				"cleanup",
 +			]);
 +		}
 +	});
 +
-+	it("rejects lifecycle bindings used outside the localized ordinary CLI", () => {
-+		for (const usage of [
-+			"stopPendingStartupComposer();",
-+			"function cleanup() { stopPendingStartupComposer(); }",
++	it("defers changed lifecycle and UI value imports generically, preserving aliases and import order", () => {
++		const modules = {
++			"modes/future-lifecycle.ts": `if (globalThis.fixture.language !== "ko") throw new Error("Early lifecycle");
++globalThis.fixture.events.push("future:ko");
++export function begin() { globalThis.fixture.events.push("begin"); }
++export function stop() { globalThis.fixture.events.push("stop"); }
++export default function cleanup() { globalThis.fixture.events.push("default"); }`,
++			"modes/future-namespace.ts": `if (globalThis.fixture.language !== "ko") throw new Error("Early namespace");
++globalThis.fixture.events.push("namespace:ko");
++export function stop() { globalThis.fixture.events.push("namespace-stop"); }
++export default function cleanup() { globalThis.fixture.events.push("namespace-default"); }`,
++		};
++		const cli = `import cleanup, { begin as beginFrame, stop as stopFrame, type Options } from "./modes/future-lifecycle";
++import namespaceDefault, * as lifecycle from "./modes/future-namespace";
++${cliFixture.replace(
++	'await import("./main");',
++	`beginFrame();
++	try { await import("./main"); }
++	finally { stopFrame(); cleanup(); lifecycle.stop(); namespaceDefault(); }`,
++)}`;
++		const once = initializeLocalizationCli(cli);
++		expect(initializeLocalizationCli(once)).toBe(once);
++		expect(executeInitializedCli(once, ["--worker"], modules)).toEqual(["worker"]);
++		expect(executeInitializedCli(once, [], modules)).toEqual([
++			"init:start",
++			"init:done",
++			"future:ko",
++			"namespace:ko",
++			"startup:ko",
++			"begin",
++			"main:ko",
++			"stop",
++			"default",
++			"namespace-stop",
++			"namespace-default",
++		]);
++	});
++
++	it("does not move worker-boundary comments ahead of locale or lifecycle initialization", () => {
++		const cli = `import { stopPendingStartupComposer } from "./modes/startup-frame";
++${cliFixture
++	.replace(
++		"if (globalThis.fixture.language",
++		"// Ordinary CLI presentation starts here.\n\tif (globalThis.fixture.language",
++	)
++	.replace('await import("./main");', 'try { await import("./main"); } finally { stopPendingStartupComposer(); }')}`;
++		const once = initializeLocalizationCli(cli);
++		expect(initializeLocalizationCli(once)).toBe(once);
++		expect(executeInitializedCli(once, ["--worker"])).toEqual(["worker"]);
++		expect(executeInitializedCli(once, [])).toEqual([
++			"init:start",
++			"init:done",
++			"lifecycle:ko",
++			"startup:ko",
++			"main:ko",
++			"cleanup",
++		]);
++	});
++
++	it("preserves live exported values, unbound imported calls and shorthand keys after generic deferral", () => {
++		const modules = {
++			"modes/live.ts": `if (globalThis.fixture.language !== "ko") throw new Error("Early live module");
++globalThis.fixture.events.push("live:ko");
++export let state = "before";
++export function advance() { state = "after"; }
++export function inspectThis() { return this === undefined ? "unbound" : "bound"; }
++export default function() { return this === undefined ? "default-unbound" : "default-bound"; }`,
++		};
++		const cli = `import inspectDefault, { state as status, advance as update, inspectThis as inspect } from "./modes/live";
++import * as live from "./modes/live";
++${cliFixture.replace(
++	'await import("./main");',
++	`const before = { status };
++	update();
++	const after = { status };
++	globalThis.fixture.events.push(JSON.stringify([before, after, inspect(), inspectDefault(), live.inspectThis()]));
++	await import("./main");`,
++)}`;
++		const once = initializeLocalizationCli(cli);
++		expect(initializeLocalizationCli(once)).toBe(once);
++		expect(executeInitializedCli(once, ["--worker"], modules)).toEqual(["worker"]);
++		expect(executeInitializedCli(once, [], modules)).toEqual([
++			"init:start",
++			"init:done",
++			"live:ko",
++			"startup:ko",
++			'[{"status":"before"},{"status":"after"},"unbound","default-unbound","bound"]',
++			"main:ko",
++		]);
++	});
++
++	it("preserves erased type bindings without mistaking class inheritance for erased usage", () => {
++		const helper = `if (globalThis.fixture.language !== "ko") throw new Error("Early typed module");
++export interface Options { value: string; }
++export class Payload { value = "typed"; }
++export default class DefaultPayload extends Payload {}
++export function helper(value: Options): Payload { return { value: value.value }; }`;
++		const cli = `import DefaultPayload, { helper as prepare, Payload, type Options } from "./modes/typed";
++import * as typed from "./modes/typed";
++type Prepare = typeof prepare;
++type DefaultResult = DefaultPayload;
++interface Result extends Payload {}
++type NamespaceOptions = typed.Options;
++${cliFixture.replace(
++	'await import("./main");',
++	`const prepareTyped: Prepare = prepare;
++	const options: Options & typed.Options = new DefaultPayload();
++	const result: Result = prepareTyped(options);
++	class Derived extends Payload {}
++	const other: NamespaceOptions = new Derived();
++	globalThis.fixture.events.push(result.value + ":" + typed.helper(other).value);
++	await import("./main");`,
++)}`;
++		const once = initializeLocalizationCli(cli);
++		expect(initializeLocalizationCli(once)).toBe(once);
++		expect(executeInitializedCli(once, ["--worker"], { "modes/typed.ts": helper })).toEqual(["worker"]);
++		expect(executeInitializedCli(once, [], { "modes/typed.ts": helper })).toEqual([
++			"init:start",
++			"init:done",
++			"startup:ko",
++			"typed:typed",
++			"main:ko",
++		]);
++		const project = new Project({
++			useInMemoryFileSystem: true,
++			compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, strict: true, types: [] },
++		});
++		project.createSourceFile("/cli.ts", once);
++		project.createSourceFile("/modes/typed.ts", helper);
++		project.createSourceFile(
++			"/globals.d.ts",
++			`declare var fixture: { language: string; events: string[] };
++declare function runWorkerEntrypoint(selector: string): Promise<void>;
++declare module "@oh-my-pi/pi-utils/worker-host" { export function isWorkerHostSelector(value: string): boolean; }
++declare module "@oh-my-pi/pi-utils/i18n" { export function initializeI18n(): Promise<void>; }`,
++		);
++		project.createSourceFile("/modes/startup-composer.ts", "export {};");
++		project.createSourceFile("/main.ts", "export {};");
++		expect(project.getPreEmitDiagnostics().map(diagnostic => diagnostic.getMessageText())).toEqual([]);
++	});
++
++	it("rejects assignment targets instead of rewriting imported bindings into mutable properties", () => {
++		for (const operation of ["helper = replacement;", "helper++;", "[helper] = callbacks;", "delete helper;"]) {
++			const cli = `import { helper } from "./modes/mutable";
++${cliFixture.replace('await import("./main");', `${operation}\n\tawait import("./main");`)}`;
++			expect(() => initializeLocalizationCli(cli)).toThrow();
++		}
++	});
++
++	it("keeps matched translations Korean and changed or new messages English through generic CLI adaptation", () => {
++		const base = 'export function stable() { return "Ready"; }\nexport function changed() { return "Old"; }';
++		const localized = `import { t } from "@oh-my-pi/pi-utils/i18n";
++export function stable() { return t("Ready"); }
++export function changed() { return t("Old"); }`;
++		const latest =
++			'export function stable() { return "Ready"; }\nexport function changed() { return "New"; }\nexport function added() { return "Ready"; }';
++		fixture(base, localized, latest, ({ root, reference, output }) => {
++			const cliPath = resolve(root, "packages/coding-agent/src/cli.ts");
++			const cli = `import { stopPendingStartupComposer } from "./modes/startup-frame";
++${cliFixture.replace('await import("./main");', 'try { await import("./main"); } finally { stopPendingStartupComposer(); }')}`;
++			writeFileSync(cliPath, cli);
++			expect(applyLocalizationReference(root, reference).applied).toBe(1);
++			const once = readFileSync(cliPath, "utf8");
++			const text = output();
++			const result = execute(text, { Ready: "준비됨", Old: "이전" }).exports;
++			expect([result.stable(), result.changed(), result.added()]).toEqual(["준비됨", "New", "Ready"]);
++			applyLocalizationReference(root, reference);
++			expect(readFileSync(cliPath, "utf8")).toBe(once);
++			expect(output()).toBe(text);
++			expect(executeInitializedCli(once, ["--worker"])).toEqual(["worker"]);
++			expect(executeInitializedCli(once, [])).toEqual([
++				"init:start",
++				"init:done",
++				"lifecycle:ko",
++				"startup:ko",
++				"main:ko",
++				"cleanup",
++			]);
++		});
++	});
++
++	it("retains inert helper imports without changing auth arguments or worker initialization", () => {
++		const directory = mkdtempSync(resolve(tmpdir(), "omp-inert-cli-"));
++		const helper = `export const AUTH_FLAG = "--acp-terminal-auth";
++export interface AuthArgs { args: string[]; terminalAuth: boolean; }
++export function prepareAcpTerminalAuthArgs(raw: string[]): AuthArgs {
++	const terminalAuth = raw.includes(AUTH_FLAG);
++	const args: string[] = [];
++	for (let i = 0; i < raw.length; i++) {
++		const arg = raw[i];
++		if (arg === AUTH_FLAG) continue;
++		if (terminalAuth && arg === "--mode") { i++; continue; }
++		if (terminalAuth && arg.startsWith("--mode=")) continue;
++		args.push(arg);
++	}
++	return { args, terminalAuth };
++}`;
++		try {
++			for (const module of ["modes/acp/terminal-auth", "modes/future-args"]) {
++				const file = resolve(directory, "packages/coding-agent/src", `${module}.ts`);
++				mkdirSync(dirname(file), { recursive: true });
++				writeFileSync(file, helper);
++				for (const local of ["prepareAcpTerminalAuthArgs", "prepareAuth"]) {
++					const cli = `import { prepareAcpTerminalAuthArgs as ${local} } from "./${module}";
++type PrepareAuth = typeof ${local};
++function canRestartFromTerminal(argv: string[]) {
++	const result = ${local}(argv);
++	globalThis.fixture.events.push(JSON.stringify(result));
++}
++${cliFixture.replace('await import("./main");', 'canRestartFromTerminal(argv);\n\tawait import("./main");')}`;
++					const once = initializeLocalizationCli(cli, { root: directory });
++					const twice = initializeLocalizationCli(once, { root: directory });
++					expect(twice).toBe(once);
++					const modules = { [`${module}.ts`]: helper };
++					expect(executeInitializedCli(twice, ["--worker"], modules)).toEqual(["worker"]);
++					for (const [args, expected] of [
++						[["--acp-terminal-auth", "--mode", "acp", "prompt"], { args: ["prompt"], terminalAuth: true }],
++						[["--mode=rpc", "--acp-terminal-auth", "prompt"], { args: ["prompt"], terminalAuth: true }],
++						[["--mode", "acp", "prompt"], { args: ["--mode", "acp", "prompt"], terminalAuth: false }],
++					] as const) {
++						expect(executeInitializedCli(twice, [...args], modules)).toEqual([
++							"init:start",
++							"init:done",
++							"startup:ko",
++							JSON.stringify(expected),
++							"main:ko",
++						]);
++					}
++				}
++			}
++		} finally {
++			rmSync(directory, { recursive: true, force: true });
++		}
++	});
++
++	it("accepts inert local import and export syntax while preserving helper results and locale ordering", () => {
++		const directory = mkdtempSync(resolve(tmpdir(), "omp-helper-graph-"));
++		const leaf = `import type { Absent } from "unavailable-package";
++import { type AlsoAbsent } from "./missing";
++export type { Absent } from "unavailable-package";
++export interface Args { args: readonly string[]; }
++export const flags = { values: ["--auth", -1, false, null] } as const;
++export const aliases: readonly string[] = ["--auth"];
++export const labels: { readonly ready: string } = { ready: "Ready" };
++export const tuple: readonly [string, number] = ["--auth", 1];
++export const revision = 1n;
++export const helper = (args: readonly string[]) => {
++	globalThis.fixture.events.push("helper:" + globalThis.fixture.language);
++	return args.filter(arg => arg !== flags.values[0]);
++};
++export const traditional = function(args: readonly string[]) { return helper(args); };
++export default function(args: readonly string[]) { return traditional(args); }`;
++		const cases = [
++			{ module: "./modes/leaf.ts", declaration: "import { helper as prepare }", call: "prepare(argv)" },
++			{ module: "./modes/leaf.js", declaration: "import prepare", call: "prepare(argv)" },
++			{ module: "./modes/leaf", declaration: "import * as prepare", call: "prepare.helper(argv)" },
++			{ module: "./modes/barrel", declaration: "import { prepare }", call: "prepare(argv)" },
++			{ module: "./modes/star", declaration: "import { traditional as prepare }", call: "prepare(argv)" },
++			{ module: "./modes/namespace", declaration: "import { prepare }", call: 'prepare["helper"](argv)' },
++			{ module: "./modes/local-default", declaration: "import prepare", call: "prepare(argv)" },
++			{ module: "./modes/assigned-default", declaration: "import prepare", call: "prepare(argv)" },
++			{ module: "./modes/namespace-forward", declaration: "import { prepare }", call: "prepare.helper(argv)" },
++		];
++		const modules = {
++			"modes/leaf.ts": leaf,
++			"modes/barrel.ts": 'export { helper as prepare } from "./leaf.js";',
++			"modes/star.ts": 'export * from "./leaf";',
++			"modes/namespace.ts": 'export * as prepare from "./leaf.ts";',
++			"modes/local-default.ts": 'import helper from "./leaf"; export { helper as default };',
++			"modes/assigned-default.ts": 'import { helper } from "./leaf"; export default helper;',
++			"modes/namespace-forward.ts": 'import * as leaf from "./leaf"; export { leaf as prepare };',
++		};
++		try {
++			for (const [file, text] of Object.entries(modules)) {
++				const path = resolve(directory, "packages/coding-agent/src", file);
++				mkdirSync(dirname(path), { recursive: true });
++				writeFileSync(path, text);
++			}
++			for (const { module, declaration, call } of cases) {
++				for (const consumer of [
++					`function consume(argv: string[]) { return ${call}; }`,
++					`const consume = (argv: string[]) => ${call};`,
++					`const consume = function(argv: string[]) { return ${call}; };`,
++				]) {
++					const cli = `${declaration} from "${module}";\n${consumer}\n${cliFixture.replace(
++						'await import("./main");',
++						'globalThis.fixture.events.push(JSON.stringify(consume(argv)));\n\tawait import("./main");',
++					)}`;
++					const once = initializeLocalizationCli(cli, { root: directory });
++					expect(initializeLocalizationCli(once, { root: directory })).toBe(once);
++					expect(executeInitializedCli(once, ["--worker"], modules)).toEqual(["worker"]);
++					expect(executeInitializedCli(once, ["--auth", "prompt"], modules)).toEqual([
++						"init:start",
++						"init:done",
++						"startup:ko",
++						"helper:ko",
++						'["prompt"]',
++						"main:ko",
++					]);
++				}
++			}
++		} finally {
++			rmSync(directory, { recursive: true, force: true });
++		}
++	});
++
++	it("does not load type-only UI imports even when their modules are absent", () => {
++		for (const declaration of [
++			'import type Default from "./modes/missing";',
++			'import type * as Missing from "./modes/missing";',
++			'import { type Missing } from "./modes/missing";',
 +		]) {
++			const once = initializeLocalizationCli(`${declaration}\n${cliFixture}`);
++			expect(initializeLocalizationCli(once)).toBe(once);
++			expect(executeInitializedCli(once, ["--worker"])).toEqual(["worker"]);
++			expect(executeInitializedCli(once, [])).toEqual(["init:start", "init:done", "startup:ko", "main:ko"]);
++		}
++	});
++
++	it("rejects unsafe literal initializers, unknown runtime dependencies, corrupt modules and import cycles", () => {
++		const directory = mkdtempSync(resolve(tmpdir(), "omp-unsafe-graph-"));
++		const prefix = "packages/coding-agent/src/modes/";
++		const cli = `import { helper } from "./modes/helper";\nfunction consume() { return helper(); }\n${cliFixture}`;
++		const inert = "export function helper() {}";
++		const cases: Record<string, string>[] = [
++			{ "helper.ts": `${inert}\nimport { external } from "unknown-package";` },
++			{ "helper.ts": `${inert}\nimport { missing } from "./leaf";`, "leaf.ts": "export const other = 1;" },
++			{ "helper.ts": `${inert}\nimport {} from "./leaf";`, "leaf.ts": "startUi();" },
++			{ "helper.ts": `${inert}\nconst x = { label: "Ready" };` },
++			{ "helper.ts": `${inert}\nconst x = { [startUi()]: "Ready" } as const;` },
++			{ "helper.ts": `${inert}\nconst x = { ...other } as const;` },
++			{ "helper.ts": `${inert}\nconst x = { get ready() { return startUi(); } } as const;` },
++			{ "helper.ts": `${inert}\nconst x = [startUi()] as const;` },
++			{ "helper.ts": `${inert}\nconst x = { helper } as const;` },
++			{ "helper.ts": `${inert}\nconst x = [...other] as const;` },
++			{ "helper.ts": `${inert}\nconst x = \`ready:\${startUi()}\`;` },
++			{ "helper.ts": `${inert}\nconst x = ;` },
++			{ "helper.ts": 'export * from "./leaf";', "leaf.ts": 'export * from "./helper";' },
++			{
++				"helper.ts": 'export * from "./first"; export * from "./second";',
++				"first.ts": inert,
++				"second.ts": inert,
++			},
++			{
++				"helper.ts": 'import helper from "./leaf"; export { helper };',
++				"leaf.ts": `startUi(); export default function helper() {}`,
++			},
++			{
++				"helper.ts": 'import * as leaf from "./leaf"; export { leaf as helper };',
++				"leaf.ts": `export * from "./effectful";`,
++				"effectful.ts": "startUi();",
++			},
++		];
++		try {
++			for (const modules of cases) {
++				const sources = new Map(Object.entries(modules).map(([name, text]) => [prefix + name, text]));
++				expect(() => initializeLocalizationCli(cli, { root: directory, sources })).toThrow("loads UI");
++			}
++			const sources = new Map([
++				[prefix + "helper.ts", inert],
++				[prefix + "helper.js", inert],
++			]);
++			expect(() =>
++				initializeLocalizationCli(cli.replace("./modes/helper", "./modes/helper.js"), { root: directory, sources }),
++			).toThrow("loads UI");
++		} finally {
++			rmSync(directory, { recursive: true, force: true });
++		}
++	});
++
++	it("rejects effectful, ambiguous, missing and staged-effectful helper modules", () => {
++		const directory = mkdtempSync(resolve(tmpdir(), "omp-effectful-cli-"));
++		const name = "packages/coding-agent/src/modes/helper.ts";
++		const file = resolve(directory, name);
++		const cli = `import { helper } from "./modes/helper";\nfunction consume() { return helper(); }\n${cliFixture}`;
++		const inert = "export function helper() {}";
++		try {
++			mkdirSync(dirname(file), { recursive: true });
++			expect(() => initializeLocalizationCli(cli, { root: directory })).toThrow("loads UI");
++			for (const source of [
++				`${inert}\nstartUi();`,
++				`import "./startup-composer";\n${inert}`,
++				`${inert}\nexport * from "./startup-composer";`,
++				`${inert}\nconst value = startUi();`,
++				`${inert}\nclass Ui { static value = startUi(); }`,
++				`${inert}\nenum Ui { value = startUi() }`,
++				`${inert}\nnamespace Ui { startUi(); }`,
++				"export default function helper() {}",
++			]) {
++				writeFileSync(file, source);
++				expect(() => initializeLocalizationCli(cli, { root: directory })).toThrow("loads UI");
++			}
++			writeFileSync(file, inert);
++			expect(() => initializeLocalizationCli(cli)).toThrow("loads UI");
++			expect(() =>
++				initializeLocalizationCli(cli, {
++					root: directory,
++					sources: new Map([[name, `${inert}\nstartUi();`]]),
++				}),
++			).toThrow("loads UI");
++			writeFileSync(file.replace(/\.ts$/, ".js"), inert);
++			expect(() => initializeLocalizationCli(cli, { root: directory })).toThrow("loads UI");
++		} finally {
++			rmSync(directory, { recursive: true, force: true });
++		}
++	});
++
++	it("rejects helper calls that can run before worker dispatch, including indirect and escaping uses", () => {
++		const directory = mkdtempSync(resolve(tmpdir(), "omp-early-helper-"));
++		const file = resolve(directory, "packages/coding-agent/src/modes/helper.ts");
++		const imported = 'import { helper } from "./modes/helper";\n';
++		try {
++			mkdirSync(dirname(file), { recursive: true });
++			writeFileSync(file, "export function helper() { globalThis.earlyUi = true; }");
++			for (const cli of [
++				`helper();\n${cliFixture}`,
++				cliFixture.replace("if (isWorkerHostSelector", "helper();\n\tif (isWorkerHostSelector"),
++				`function wrapper() { helper(); }\nwrapper();\n${cliFixture}`,
++				`export function wrapper() { helper(); }\n${cliFixture}`,
++				`const escaped = helper;\n${cliFixture}`,
++				`function first() { helper(); second(); }\nfunction second() { first(); }\n${cliFixture.replace('await import("./main");', 'first();\n\tawait import("./main");')}`,
++				`const wrapper = () => helper();\nwrapper();\n${cliFixture}`,
++				`const wrapper = function() { helper(); };\nwrapper();\n${cliFixture}`,
++				`function wrapper() { const callback = () => helper(); return callback; }\n${cliFixture}`,
++				cliFixture.replace(
++					"if (isWorkerHostSelector",
++					"const wrapper = () => helper();\n\tif (isWorkerHostSelector",
++				),
++			]) {
++				expect(() => initializeLocalizationCli(imported + cli, { root: directory })).toThrow("loads UI");
++			}
++		} finally {
++			rmSync(directory, { recursive: true, force: true });
++		}
++	});
++
++	it("rejects early and escaping default or namespace helper uses", () => {
++		const directory = mkdtempSync(resolve(tmpdir(), "omp-escaping-helper-"));
++		const name = "packages/coding-agent/src/modes/helper.ts";
++		const sources = new Map([[name, "export function helper() {} export default helper;"]]);
++		try {
++			for (const [declaration, call, escaped] of [
++				['import prepare from "./modes/helper";', "prepare();", "const escaped = prepare;"],
++				['import * as prepare from "./modes/helper";', "prepare.helper();", "const escaped = prepare;"],
++				['import * as prepare from "./modes/helper";', 'prepare["helper"]();', "const escaped = prepare.helper;"],
++			]) {
++				for (const cli of [
++					`${call}\n${cliFixture}`,
++					cliFixture.replace("if (isWorkerHostSelector", `${call}\n\tif (isWorkerHostSelector`),
++					`function wrapper() { ${call} }\nwrapper();\n${cliFixture}`,
++					`${escaped}\n${cliFixture}`,
++					`export function wrapper() { ${call} }\n${cliFixture}`,
++					`registerCallback(() => { ${call} });\n${cliFixture}`,
++				]) {
++					expect(() => initializeLocalizationCli(`${declaration}\n${cli}`, { root: directory, sources })).toThrow(
++						"loads UI",
++					);
++				}
++			}
++		} finally {
++			rmSync(directory, { recursive: true, force: true });
++		}
++	});
++
++	it("keeps candidate writes atomic when staged helper localization introduces runtime loading", () => {
++		const base = "export function helper() { return 'Ready'; }";
++		const localized = `import { t } from "@oh-my-pi/pi-utils/i18n";\nexport function helper() { return t("Ready"); }`;
++		fixture(
++			base,
++			localized,
++			base,
++			({ root, reference, output }) => {
++				const cli = `import { helper } from "./modes/helper";\nfunction consume() { return helper(); }\n${cliFixture}`;
++				writeFileSync(resolve(root, "packages/coding-agent/src/cli.ts"), cli);
++				const manifest = readFileSync(resolve(root, "packages/utils/package.json"), "utf8");
++				expect(() => applyLocalizationReference(root, reference)).toThrow("loads UI");
++				expect(output()).toBe(base);
++				expect(readFileSync(resolve(root, "packages/utils/package.json"), "utf8")).toBe(manifest);
++				expect(readFileSync(resolve(root, "packages/coding-agent/src/cli.ts"), "utf8")).toBe(cli);
++				expect(() => readFileSync(resolve(root, "packages/utils/src/i18n.ts"), "utf8")).toThrow();
++			},
++			"packages/coding-agent/src/modes/helper.ts",
++		);
++	});
++
++	it("rejects lifecycle bindings used outside the localized ordinary CLI", () => {
++		for (const usage of ["stopPendingStartupComposer();", "function cleanup() { stopPendingStartupComposer(); }"]) {
 +			const cli = `import { stopPendingStartupComposer } from "./modes/startup-frame";\n${usage}\n${cliFixture}`;
-+			expect(() => initializeLocalizationCli(cli)).toThrow("startup lifecycle binding");
++			expect(() => initializeLocalizationCli(cli)).toThrow("loads UI");
 +		}
 +	});
 +
@@ -53017,10 +53546,7 @@ index 00000000..16517499
 +			"const isWorker = changedWorkerDispatch(argv[0]);",
 +			"const isWorker = !isWorkerHostSelector(argv[0]);",
 +		]) {
-+			const cli = cliFixture.replace(
-+				"if (isWorkerHostSelector(argv[0]))",
-+				`${declaration}\n\tif (isWorker)`,
-+			);
++			const cli = cliFixture.replace("if (isWorkerHostSelector(argv[0]))", `${declaration}\n\tif (isWorker)`);
 +			expect(() => initializeLocalizationCli(cli)).toThrow("worker dispatch boundary");
 +		}
 +	});
@@ -53030,6 +53556,9 @@ index 00000000..16517499
 +			cliFixture.replace("export async function runCli", "export function runCli"),
 +			cliFixture.replace("isWorkerHostSelector(argv[0])", "changedWorkerDispatch(argv[0])"),
 +			cliFixture.replace("return;", ""),
++			cliFixture.replace("return;", "return unrelatedWorker();"),
++			`import { helper } from "./main.ts";\n${cliFixture}`,
++			cliFixture.replace('await import("./main");', 'await import("./main");\nconst corrupt = ;'),
 +			`import "./modes/startup-composer";\n${cliFixture}`,
 +			`import { initializeI18n } from "@oh-my-pi/pi-utils/i18n";\n${cliFixture.replace('await import("./main");', "await initializeI18n();")}`,
 +			`import type { initializeI18n } from "@oh-my-pi/pi-utils/i18n";\n${cliFixture}`,
@@ -53049,6 +53578,93 @@ index 00000000..16517499
 +			expect(() => readFileSync(resolve(root, "packages/utils/src/i18n.ts"), "utf8")).toThrow();
 +		});
 +	});
++});
++
++describe("daemon smoke cleanup reapplication", () => {
++	it.skipIf(process.platform !== "win32")(
++		"retains bounded native-handle cleanup when daemon translations no longer match",
++		() => {
++			const daemonFile = "packages/coding-agent/src/daemon/client.ts";
++			const common = `import * as fs from "node:fs/promises";
++import * as os from "node:os";
++import * as path from "node:path";
++const SMOKE_DAEMON_EXIT_MS = Number(process.env.SMOKE_CLEANUP_BUDGET ?? "10000");
++export let lastRoot: string;
++export async function isolateDaemonForSmokeTest() {
++	const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-daemon-smoke-"));
++	lastRoot = root;
++	return async () => { await fs.rm(root, { recursive: true, force: true }); };
++}`;
++			const base = `${common}\nexport function status() { return "Old"; }`;
++			const localized = `import { t } from "@oh-my-pi/pi-utils/i18n";\n${common}\nexport function status() { return t("Old"); }`;
++			const latest = `${common}\nexport function status() { return "Latest"; }`;
++			fixture(
++				base,
++				localized,
++				latest,
++				({ root, reference, output }) => {
++					applyLocalizationReference(root, reference);
++					const once = output();
++					applyLocalizationReference(root, reference);
++					expect(output()).toBe(once);
++					const harness = resolve(root, "native-cleanup.ts");
++					writeFileSync(
++						harness,
++						`import * as fs from "node:fs/promises";
++import { isolateDaemonForSmokeTest, lastRoot, status } from "./${daemonFile}";
++const held = process.env.SMOKE_CLEANUP_HOLD === "1";
++const cleanup = await isolateDaemonForSmokeTest();
++const directory = lastRoot;
++const child = Bun.spawn([process.execPath, "-e", 'console.log("ready"); await Bun.stdin.text();'], {
++	cwd: directory, stdin: "pipe", stdout: "pipe", stderr: "pipe",
++});
++let release;
++try {
++	const reader = child.stdout.getReader();
++	const ready = await reader.read();
++	if (!new TextDecoder().decode(ready.value).includes("ready")) throw new Error("Native lock child failed");
++	reader.releaseLock();
++	// Only a real child exit releases its native Windows cwd handle.
++	if (!held) release = setTimeout(() => child.stdin.end(), 150);
++	if (held) {
++		let rejected = false;
++		try { await cleanup(); }
++		catch (error) { if (error.code !== "EBUSY") throw error; rejected = true; }
++		if (!rejected || !(await fs.stat(directory)).isDirectory()) throw new Error("Cleanup lost its error boundary");
++	} else {
++		await cleanup();
++		if (await fs.stat(directory).then(() => true, () => false)) throw new Error("Cleanup left the locked directory");
++	}
++} finally {
++	clearTimeout(release);
++	child.stdin.end();
++	child.kill();
++	await child.exited;
++	await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
++}
++if (status() !== "Latest") throw new Error("Latest upstream daemon behavior was replaced");
++console.log("native cleanup and bounded failure: ok");`,
++					);
++					for (const held of [false, true]) {
++						expect(
++							execFileSync(process.execPath, [harness], {
++								cwd: root,
++								encoding: "utf8",
++								timeout: 15_000,
++								env: {
++									...process.env,
++									SMOKE_CLEANUP_HOLD: held ? "1" : "0",
++									SMOKE_CLEANUP_BUDGET: held ? "75" : "10000",
++								},
++							}),
++						).toContain("native cleanup and bounded failure: ok");
++					}
++				},
++				daemonFile,
++			);
++		},
++		20_000,
++	);
 +});
 +
 +describe("language command reapplication", () => {
@@ -53124,9 +53740,7 @@ index 00000000..16517499
 +	it("writes nothing when mandatory registry adaptation fails", () => {
 +		const base = 'export const label = "Ready";';
 +		const localized = 'import { t } from "@oh-my-pi/pi-utils/i18n";\nexport const label = t("Ready");';
-+		for (const [file, invalid] of [
-+			[registryFile, "const BUILTIN_SLASH_COMMAND_REGISTRY = createRegistry();"],
-+		]) {
++		for (const [file, invalid] of [[registryFile, "const BUILTIN_SLASH_COMMAND_REGISTRY = createRegistry();"]]) {
 +			fixture(base, localized, base, ({ root, reference, output }) => {
 +				writeFileSync(resolve(root, file), invalid);
 +				expect(() => applyLocalizationReference(root, reference)).toThrow();
@@ -53971,17 +54585,25 @@ index 00000000..16517499
 +});
 diff --git a/scripts/reapply-localization.ts b/scripts/reapply-localization.ts
 new file mode 100644
-index 00000000..707e7630
+index 00000000..8bfad462
 --- /dev/null
 +++ b/scripts/reapply-localization.ts
-@@ -0,0 +1,1170 @@
+@@ -0,0 +1,1710 @@
 +#!/usr/bin/env bun
 +import { execFileSync } from "node:child_process";
-+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-+import { dirname, resolve } from "node:path";
++import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
++import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
 +import { parseArgs } from "node:util";
 +import { structuredPatch } from "diff";
-+import { Node, Project, SyntaxKind, ts } from "ts-morph";
++import {
++	type FunctionDeclaration,
++	type Identifier,
++	type ImportDeclaration,
++	Node,
++	Project,
++	SyntaxKind,
++	ts,
++} from "ts-morph";
 +
 +const I18N = "@oh-my-pi/pi-utils/i18n";
 +const MODULES = new Set([I18N, `${I18N}-browser`]);
@@ -54632,8 +55254,364 @@ index 00000000..707e7630
 +	}
 +}
 +
++interface CliSourceContext {
++	root: string;
++	sources?: ReadonlyMap<string, string>;
++}
++
++type CliImportValue =
++	| { kind: "literal" }
++	| { kind: "function" }
++	| { kind: "namespace"; exports: ReadonlyMap<string, CliImportValue> };
++
++type CliModuleState =
++	| { kind: "visiting" }
++	| { kind: "rejected" }
++	| { kind: "inert"; exports: ReadonlyMap<string, CliImportValue> };
++
++function erasedCliReference(node: Node): boolean {
++	for (const ancestor of node.getAncestors()) {
++		if (Node.isExpressionWithTypeArguments(ancestor)) {
++			const heritage = ancestor.getParent();
++			return (
++				Node.isHeritageClause(heritage) &&
++				(heritage.getToken() === SyntaxKind.ImplementsKeyword || Node.isInterfaceDeclaration(heritage.getParent()))
++			);
++		}
++		if (ts.isTypeNode(ancestor.compilerNode)) return true;
++	}
++	return false;
++}
++
++function cliImportReviewer(
++	handler: FunctionDeclaration,
++	branchEnd: number,
++	context?: CliSourceContext,
++): (declaration: ImportDeclaration) => boolean {
++	const root = context && resolve(context.root);
++	const states = new Map<string, CliModuleState>();
++	const key = (file: string) => relative(root!, file).replaceAll("\\", "/");
++	function localFile(from: string, specifier: string): string | undefined {
++		if (!root || !specifier.startsWith(".")) return;
++		const base = resolve(dirname(from), specifier);
++		if (isAbsolute(key(base)) || key(base).startsWith("..")) return;
++		const extension = extname(specifier);
++		const paths =
++			extension === ".ts"
++				? [base]
++				: extension === ".js"
++					? [base, base.slice(0, -3) + ".ts"]
++					: extension
++						? []
++						: [".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs"].map(suffix => base + suffix);
++		if (!extension && existsSync(base)) return;
++		const matches = paths.filter(file => context?.sources?.has(key(file)) || existsSync(file));
++		if (matches.length !== 1 || !matches[0].endsWith(".ts")) return;
++		const file = matches[0];
++		if (existsSync(file)) {
++			const resolved = relative(realpathSync(root), realpathSync(file));
++			if (isAbsolute(resolved) || resolved.startsWith("..")) return;
++		}
++		return file;
++	}
++	function readonlyType(type: ts.TypeNode): boolean {
++		if (ts.isTypeLiteralNode(type))
++			return type.members.every(
++				member =>
++					ts.isPropertySignature(member) &&
++					member.modifiers?.some(modifier => modifier.kind === SyntaxKind.ReadonlyKeyword) &&
++					member.type !== undefined &&
++					readonlyType(member.type),
++			);
++		if (ts.isTypeOperatorNode(type) && type.operator === SyntaxKind.ReadonlyKeyword) {
++			if (ts.isArrayTypeNode(type.type)) return readonlyType(type.type.elementType);
++			if (ts.isTupleTypeNode(type.type)) return type.type.elements.every(readonlyType);
++		}
++		return (
++			[
++				SyntaxKind.StringKeyword,
++				SyntaxKind.NumberKeyword,
++				SyntaxKind.BooleanKeyword,
++				SyntaxKind.BigIntKeyword,
++			].includes(type.kind) || ts.isLiteralTypeNode(type)
++		);
++	}
++	function literalValue(value: ts.Expression, readonly = false): boolean {
++		if (ts.isParenthesizedExpression(value) || ts.isSatisfiesExpression(value))
++			return literalValue(value.expression, readonly);
++		if (ts.isAsExpression(value) || ts.isTypeAssertionExpression(value))
++			return literalValue(
++				value.expression,
++				readonly || (ts.isTypeReferenceNode(value.type) && value.type.typeName.getText() === "const"),
++			);
++		if (ts.isArrayLiteralExpression(value)) return readonly && value.elements.every(item => literalValue(item, true));
++		if (ts.isObjectLiteralExpression(value))
++			return (
++				readonly &&
++				value.properties.every(
++					property =>
++						ts.isPropertyAssignment(property) &&
++						!ts.isComputedPropertyName(property.name) &&
++						literalValue(property.initializer, true),
++				)
++			);
++		return (
++			ts.isStringLiteral(value) ||
++			ts.isNoSubstitutionTemplateLiteral(value) ||
++			ts.isNumericLiteral(value) ||
++			ts.isBigIntLiteral(value) ||
++			(ts.isPrefixUnaryExpression(value) &&
++				(value.operator === SyntaxKind.MinusToken || value.operator === SyntaxKind.PlusToken) &&
++				ts.isNumericLiteral(value.operand)) ||
++			value.kind === SyntaxKind.TrueKeyword ||
++			value.kind === SyntaxKind.FalseKeyword ||
++			value.kind === SyntaxKind.NullKeyword
++		);
++	}
++	function inspect(file: string): ReadonlyMap<string, CliImportValue> | undefined {
++		const text = context?.sources?.get(key(file)) ?? readFileSync(file, "utf8");
++		if (
++			ts
++				.transpileModule(text, { fileName: file, reportDiagnostics: true })
++				.diagnostics?.some(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error)
++		)
++			return;
++		const source = parse(file, text);
++		const locals = new Map<string, CliImportValue>();
++		const exports = new Map<string, CliImportValue>();
++		const deferred: (ts.ExportDeclaration | ts.ExportAssignment)[] = [];
++		function addLocal(name: string, value: CliImportValue): boolean {
++			if (locals.has(name)) return false;
++			locals.set(name, value);
++			return true;
++		}
++		function addExport(name: string, value: CliImportValue | undefined): boolean {
++			if (!value || exports.has(name)) return false;
++			exports.set(name, value);
++			return true;
++		}
++		function dependency(specifier: ts.Expression): ReadonlyMap<string, CliImportValue> | undefined {
++			if (!ts.isStringLiteral(specifier)) return;
++			const target = localFile(file, specifier.text);
++			return target ? review(target) : undefined;
++		}
++		for (const statement of source.statements) {
++			if (ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) continue;
++			if (ts.isImportDeclaration(statement)) {
++				const clause = statement.importClause;
++				if (!clause) return;
++				if (clause.isTypeOnly) continue;
++				const bindings = clause.namedBindings;
++				if (
++					!clause.name &&
++					bindings &&
++					ts.isNamedImports(bindings) &&
++					bindings.elements.length > 0 &&
++					bindings.elements.every(binding => binding.isTypeOnly)
++				)
++					continue;
++				const imported = dependency(statement.moduleSpecifier);
++				if (!imported) return;
++				if (clause.name) {
++					const value = imported.get("default");
++					if (!value || !addLocal(clause.name.text, value)) return;
++				}
++				if (bindings && ts.isNamespaceImport(bindings)) {
++					if (!addLocal(bindings.name.text, { kind: "namespace", exports: imported })) return;
++				} else if (bindings) {
++					for (const binding of bindings.elements) {
++						if (binding.isTypeOnly) continue;
++						const value = imported.get((binding.propertyName ?? binding.name).text);
++						if (!value || !addLocal(binding.name.text, value)) return;
++					}
++				}
++				continue;
++			}
++			if (ts.isExportDeclaration(statement) || ts.isExportAssignment(statement)) {
++				deferred.push(statement);
++				continue;
++			}
++			const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined;
++			if (
++				modifiers?.some(
++					modifier =>
++						modifier.kind !== SyntaxKind.ExportKeyword &&
++						modifier.kind !== SyntaxKind.DefaultKeyword &&
++						modifier.kind !== SyntaxKind.AsyncKeyword,
++				)
++			)
++				return;
++			const exported = modifiers?.some(modifier => modifier.kind === SyntaxKind.ExportKeyword);
++			const defaultExport = modifiers?.some(modifier => modifier.kind === SyntaxKind.DefaultKeyword);
++			if (ts.isFunctionDeclaration(statement)) {
++				if (!statement.body || (!statement.name && !defaultExport)) return;
++				const value: CliImportValue = { kind: "function" };
++				if (statement.name && !addLocal(statement.name.text, value)) return;
++				if (exported && !addExport(defaultExport ? "default" : statement.name!.text, value)) return;
++				continue;
++			}
++			if (
++				!ts.isVariableStatement(statement) ||
++				defaultExport ||
++				!(statement.declarationList.flags & ts.NodeFlags.Const)
++			)
++				return;
++			for (const declaration of statement.declarationList.declarations) {
++				const value = declaration.initializer;
++				if (!ts.isIdentifier(declaration.name) || !value) return;
++				const classified: CliImportValue | undefined =
++					ts.isArrowFunction(value) || ts.isFunctionExpression(value)
++						? { kind: "function" }
++						: literalValue(value, declaration.type !== undefined && readonlyType(declaration.type))
++							? { kind: "literal" }
++							: undefined;
++				if (!classified || !addLocal(declaration.name.text, classified)) return;
++				if (exported && !addExport(declaration.name.text, classified)) return;
++			}
++		}
++		const stars: ReadonlyMap<string, CliImportValue>[] = [];
++		for (const statement of deferred) {
++			if (ts.isExportAssignment(statement)) {
++				if (statement.isExportEquals || !ts.isIdentifier(statement.expression)) return;
++				if (!addExport("default", locals.get(statement.expression.text))) return;
++				continue;
++			}
++			if (statement.isTypeOnly) continue;
++			const clause = statement.exportClause;
++			if (
++				clause &&
++				ts.isNamedExports(clause) &&
++				clause.elements.length > 0 &&
++				clause.elements.every(binding => binding.isTypeOnly)
++			)
++				continue;
++			const imported = statement.moduleSpecifier ? dependency(statement.moduleSpecifier) : locals;
++			if (!imported) return;
++			if (!clause) {
++				stars.push(imported);
++			} else if (ts.isNamespaceExport(clause)) {
++				if (!addExport(clause.name.text, { kind: "namespace", exports: imported })) return;
++			} else {
++				for (const binding of clause.elements) {
++					if (binding.isTypeOnly) continue;
++					if (!addExport(binding.name.text, imported.get((binding.propertyName ?? binding.name).text))) return;
++				}
++			}
++		}
++		const explicit = new Set(exports.keys());
++		for (const imported of stars) {
++			for (const [name, value] of imported) {
++				if (name === "default" || explicit.has(name)) continue;
++				if (!addExport(name, value)) return;
++			}
++		}
++		return exports;
++	}
++	function review(file: string): ReadonlyMap<string, CliImportValue> | undefined {
++		const cached = states.get(file);
++		if (cached) return cached.kind === "inert" ? cached.exports : undefined;
++		states.set(file, { kind: "visiting" });
++		const exports = inspect(file);
++		states.set(file, exports ? { kind: "inert", exports } : { kind: "rejected" });
++		return exports;
++	}
++	const visiting = new Set<Node>();
++	function localizedUse(name: Identifier, value: CliImportValue): boolean {
++		if (value.kind === "literal") return true;
++		function use(reference: Node, value: CliImportValue): boolean {
++			const parent = reference.getParent();
++			if (value.kind === "literal") return true;
++			if (value.kind === "namespace") {
++				if (Node.isPropertyAccessExpression(parent) && parent.getExpression() === reference) {
++					const member = value.exports.get(parent.getName());
++					return member !== undefined && use(parent, member);
++				}
++				if (Node.isElementAccessExpression(parent) && parent.getExpression() === reference) {
++					const argument = parent.getArgumentExpression();
++					const member =
++						argument && Node.isStringLiteral(argument) && value.exports.get(argument.getLiteralText());
++					return !!member && use(parent, member);
++				}
++				return false;
++			}
++			if (!Node.isCallExpression(parent) || parent.getExpression() !== reference) return false;
++			const owner = reference.getFirstAncestor(
++				node =>
++					Node.isFunctionDeclaration(node) ||
++					Node.isArrowFunction(node) ||
++					Node.isFunctionExpression(node) ||
++					Node.isMethodDeclaration(node) ||
++					Node.isGetAccessorDeclaration(node) ||
++					Node.isSetAccessorDeclaration(node) ||
++					Node.isConstructorDeclaration(node),
++			);
++			if (owner === handler) return reference.getStart() > branchEnd;
++			if (!owner || visiting.has(owner)) return false;
++			let identifier: Identifier | undefined;
++			if (Node.isFunctionDeclaration(owner)) {
++				if (!Node.isSourceFile(owner.getParent()) || owner.isExported()) return false;
++				identifier = owner.getNameNode();
++			} else if (Node.isArrowFunction(owner) || Node.isFunctionExpression(owner)) {
++				const declaration = owner.getParent();
++				if (!Node.isVariableDeclaration(declaration)) return false;
++				const statement = declaration.getVariableStatement();
++				const name = declaration.getNameNode();
++				if (
++					!statement ||
++					!Node.isSourceFile(statement.getParent()) ||
++					statement.isExported() ||
++					statement.getDeclarationKind() !== "const" ||
++					!Node.isIdentifier(name)
++				)
++					return false;
++				identifier = name;
++			}
++			if (!identifier) return false;
++			visiting.add(owner);
++			const result = localizedUse(identifier, { kind: "function" });
++			visiting.delete(owner);
++			return result;
++		}
++		return name
++			.findReferencesAsNodes()
++			.every(
++				reference =>
++					!!reference.getFirstAncestorByKind(SyntaxKind.ImportDeclaration) ||
++					erasedCliReference(reference) ||
++					use(reference, value),
++			);
++	}
++	return declaration => {
++		if (declaration.isTypeOnly()) return true;
++		const named = declaration.getNamedImports().filter(binding => !binding.isTypeOnly());
++		const defaultImport = declaration.getDefaultImport();
++		const namespace = declaration.getNamespaceImport();
++		if (!defaultImport && !namespace && declaration.getNamedImports().length && !named.length) return true;
++		if (!root || (!defaultImport && !namespace && !named.length)) return false;
++		const file = localFile(resolve(root, "packages/coding-agent/src/cli.ts"), declaration.getModuleSpecifierValue());
++		const exports = file && review(file);
++		if (!exports) return false;
++		if (defaultImport) {
++			const value = exports.get("default");
++			if (!value || !localizedUse(defaultImport, value)) return false;
++		}
++		if (namespace && !localizedUse(namespace, { kind: "namespace", exports })) return false;
++		return named.every(binding => {
++			const value = exports.get(binding.getName());
++			const name = binding.getAliasNode() ?? binding.getNameNode();
++			return value !== undefined && Node.isIdentifier(name) && localizedUse(name, value);
++		});
++	};
++}
++
 +/** Keep locale I/O after worker inbox dispatch and before the ordinary UI graph loads. */
-+export function initializeLocalizationCli(text: string): string {
++export function initializeLocalizationCli(text: string, context?: CliSourceContext): string {
++	if (
++		ts
++			.transpileModule(text, { fileName: "cli.ts", reportDiagnostics: true })
++			.diagnostics?.some(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error)
++	)
++		throw new Error("Latest CLI has invalid TypeScript syntax");
 +	const project = new Project({ useInMemoryFileSystem: true });
 +	const source = project.createSourceFile("cli.ts", text);
 +	const handler = source.getFunctionOrThrow("runCli");
@@ -54675,50 +55653,154 @@ index 00000000..707e7630
 +		throw new Error("Latest CLI has an unsupported worker dispatch boundary");
 +	const body = branch.getThenStatement();
 +	const last = Node.isBlock(body) ? body.getStatements().at(-1) : undefined;
++	const returned = last && Node.isReturnStatement(last) ? last.getExpression() : undefined;
++	const returnedCall = returned && Node.isAwaitExpression(returned) ? returned.getExpression() : returned;
++	const returnsWorker =
++		returnedCall &&
++		Node.isCallExpression(returnedCall) &&
++		returnedCall.getExpression().getText() === "runWorkerEntrypoint";
 +	if (
 +		!last ||
 +		!Node.isReturnStatement(last) ||
-+		last.getExpression() ||
-+		!body
-+			.getDescendantsOfKind(SyntaxKind.CallExpression)
-+			.some(call => call.getExpression().getText() === "runWorkerEntrypoint")
++		(returned
++			? !returnsWorker
++			: !body
++					.getDescendantsOfKind(SyntaxKind.CallExpression)
++					.some(call => call.getExpression().getText() === "runWorkerEntrypoint"))
 +	) {
 +		throw new Error("Latest CLI worker dispatch does not return before locale initialization");
 +	}
 +	const branchIndex = statements.indexOf(branch);
-+	const lifecycleImport = source.getImportDeclaration("./modes/startup-frame");
-+	const lifecycleBinding = lifecycleImport?.getNamedImports()[0];
-+	const lifecycleName = lifecycleBinding?.getAliasNode() ?? lifecycleBinding?.getNameNode();
-+	if (lifecycleImport) {
-+		if (
-+			lifecycleImport.isTypeOnly() ||
-+			lifecycleImport.getDefaultImport() ||
-+			lifecycleImport.getNamespaceImport() ||
-+			lifecycleImport.getNamedImports().length !== 1 ||
-+			!lifecycleBinding ||
-+			lifecycleBinding.isTypeOnly() ||
-+			lifecycleBinding.getName() !== "stopPendingStartupComposer" ||
-+			!Node.isIdentifier(lifecycleName) ||
-+			handler.getVariableDeclaration(lifecycleName.getText()) ||
-+			lifecycleName.findReferencesAsNodes().some(
-+				reference =>
-+					reference !== lifecycleName &&
-+					(!handler.containsRange(reference.getStart(), reference.getEnd()) ||
-+						reference.getStart() <= branch.getEnd()),
-+			)
-+		) {
-+			throw new Error("Latest CLI has an unsupported startup lifecycle binding");
++	const deferred: {
++		declaration: ImportDeclaration;
++		statement: string;
++		types: string[];
++		replacements: { node: Node; text: string }[];
++	}[] = [];
++	const identifiers = new Set(source.getDescendantsOfKind(SyntaxKind.Identifier).map(node => node.getText()));
++	const inertImport = cliImportReviewer(handler, branch.getEnd(), context);
++	const uiModule = /^\.\/(?:modes(?:\/|$)|main(?:\.(?:ts|js))?$)/;
++	for (const declaration of source.getImportDeclarations()) {
++		if (declaration.isTypeOnly() || !uiModule.test(declaration.getModuleSpecifierValue())) continue;
++		const named = declaration.getNamedImports().filter(binding => !binding.isTypeOnly());
++		const defaultImport = declaration.getDefaultImport();
++		const namespace = declaration.getNamespaceImport();
++		const bindings = [
++			...(defaultImport ? [{ name: defaultImport, exported: "default" }] : []),
++			...(namespace ? [{ name: namespace, exported: undefined }] : []),
++			...named.map(binding => ({
++				name: binding.getAliasNode() ?? binding.getNameNode(),
++				exported: binding.getNameNode().compilerNode.text,
++			})),
++		].map(binding => ({
++			...binding,
++			references: Node.isIdentifier(binding.name)
++				? binding.name
++						.findReferencesAsNodes()
++						.filter(reference => !reference.getFirstAncestorByKind(SyntaxKind.ImportDeclaration))
++						.map(node => ({ node, typeOnly: erasedCliReference(node) }))
++				: [],
++		}));
++		const localUses =
++			!declaration.compilerNode.attributes &&
++			bindings.length > 0 &&
++			bindings.every(
++				binding =>
++					Node.isIdentifier(binding.name) &&
++					binding.references.some(reference => !reference.typeOnly) &&
++					binding.references.every(
++						({ node, typeOnly }) =>
++							typeOnly ||
++							(node.getFirstAncestor(Node.isFunctionDeclaration) === handler &&
++								node.getStart() > branch.getEnd() &&
++								!node.getFirstAncestor(ancestor => {
++									if (Node.isBinaryExpression(ancestor)) {
++										const kind = ancestor.getOperatorToken().getKind();
++										return (
++											kind >= SyntaxKind.FirstAssignment &&
++											kind <= SyntaxKind.LastAssignment &&
++											ancestor.getLeft().containsRange(node.getStart(), node.getEnd())
++										);
++									}
++									if (Node.isPrefixUnaryExpression(ancestor) || Node.isPostfixUnaryExpression(ancestor))
++										return (
++											ancestor.getOperatorToken() === SyntaxKind.PlusPlusToken ||
++											ancestor.getOperatorToken() === SyntaxKind.MinusMinusToken
++										);
++									if (Node.isForOfStatement(ancestor) || Node.isForInStatement(ancestor))
++										return ancestor.getInitializer().containsRange(node.getStart(), node.getEnd());
++									return Node.isDeleteExpression(ancestor);
++								})),
++					),
++			);
++		if (!localUses) {
++			if (!inertImport(declaration)) throw new Error("Latest CLI loads UI before the worker dispatch boundary");
++			continue;
 +		}
++		let moduleName = "__ompCliModule";
++		while (identifiers.has(moduleName)) moduleName = `_${moduleName}`;
++		identifiers.add(moduleName);
++		const specifier = JSON.stringify(declaration.getModuleSpecifierValue());
++		const types: string[] = [];
++		const replacements: { node: Node; text: string }[] = [];
++		for (const binding of bindings) {
++			if (binding.references.some(reference => reference.typeOnly)) {
++				if (binding.exported === undefined)
++					types.push(`import type * as ${binding.name.getText()} from ${specifier};`);
++				else if (binding.exported === "default" && binding.name === defaultImport)
++					types.push(`import type ${binding.name.getText()} from ${specifier};`);
++				else
++					types.push(
++						`import type { ${JSON.stringify(binding.exported)} as ${binding.name.getText()} } from ${specifier};`,
++					);
++			}
++			for (const { node, typeOnly } of binding.references) {
++				if (typeOnly) continue;
++				let expression = node;
++				let parent = expression.getParent();
++				while (
++					Node.isParenthesizedExpression(parent) ||
++					Node.isAsExpression(parent) ||
++					Node.isTypeAssertion(parent) ||
++					Node.isNonNullExpression(parent) ||
++					Node.isSatisfiesExpression(parent)
++				) {
++					expression = parent;
++					parent = expression.getParent();
++				}
++				const access =
++					binding.exported === undefined ? moduleName : `${moduleName}[${JSON.stringify(binding.exported)}]`;
++				const unbound =
++					binding.exported !== undefined &&
++					((Node.isCallExpression(parent) && parent.getExpression() === expression) ||
++						(Node.isTaggedTemplateExpression(parent) && parent.getTag() === expression));
++				const value = unbound ? `(0, ${access})` : access;
++				parent = node.getParent();
++				replacements.push(
++					Node.isShorthandPropertyAssignment(parent)
++						? { node: parent, text: `${parent.getName()}: ${value}` }
++						: { node, text: value },
++				);
++			}
++		}
++		const typeSpecifiers = declaration.getNamedImports().filter(binding => binding.isTypeOnly());
++		if (typeSpecifiers.length)
++			types.push(
++				`import type { ${typeSpecifiers
++					.map(binding => {
++						const alias = binding.getAliasNode();
++						return `${binding.getNameNode().getText()}${alias ? ` as ${alias.getText()}` : ""}`;
++					})
++					.join(", ")} } from ${specifier};`,
++			);
++		deferred.push({
++			declaration,
++			statement: `const ${moduleName} = await import(${specifier});`,
++			types,
++			replacements,
++		});
 +	}
 +	if (
-+		source
-+			.getImportDeclarations()
-+			.some(
-+				declaration =>
-+					declaration !== lifecycleImport &&
-+					!declaration.isTypeOnly() &&
-+					/^\.\/(?:modes\/|main(?:\.js)?$)/.test(declaration.getModuleSpecifierValue()),
-+			) ||
 +		statements
 +			.slice(0, branchIndex + 1)
 +			.some(statement =>
@@ -54727,7 +55809,7 @@ index 00000000..707e7630
 +					.some(
 +						call =>
 +							call.getExpression().getKind() === SyntaxKind.ImportKeyword &&
-+							/^\.\/(?:modes\/|main(?:\.js)?$)/.test(call.getArguments()[0]?.getText().slice(1, -1) ?? ""),
++							uiModule.test(call.getArguments()[0]?.getText().slice(1, -1) ?? ""),
 +					),
 +			)
 +	) {
@@ -54775,13 +55857,20 @@ index 00000000..707e7630
 +	} else {
 +		handler.insertStatements(handler.getStatementsWithComments().indexOf(branch) + 1, `await ${name}();`);
 +	}
-+	if (lifecycleImport && lifecycleName) {
-+		const local = lifecycleName.getText();
-+		lifecycleImport.remove();
++	if (deferred.length) {
++		const initializer = handler.getStatements()[branchIndex + 1];
++		for (const { node, text } of deferred
++			.flatMap(entry => entry.replacements)
++			.sort((left, right) => right.node.getStart() - left.node.getStart()))
++			node.replaceWithText(text);
++		for (const { declaration, types } of deferred) {
++			if (types.length) declaration.replaceWithText(types.join("\n"));
++			else declaration.remove();
++		}
 +		handler.insertStatements(
-+			handler.getStatementsWithComments().indexOf(handler.getStatements()[branchIndex + 1]) + 1,
-+			`// Static loading would evaluate startup state before locale initialization and inside workers.
-+const { stopPendingStartupComposer: ${local} } = await import("./modes/startup-frame");`,
++			handler.getStatementsWithComments().indexOf(initializer) + 1,
++			`// UI modules must load after locale initialization and never inside workers.
++${deferred.map(entry => entry.statement).join("\n")}`,
 +		);
 +	}
 +	return source.getFullText();
@@ -54961,6 +56050,66 @@ index 00000000..707e7630
 +	return source.getFullText();
 +}
 +
++function retainDaemonSmokeCleanup(text: string): string {
++	const project = new Project({ useInMemoryFileSystem: true });
++	const source = project.createSourceFile("daemon-client.ts", text);
++	const handler = source.getFunction("isolateDaemonForSmokeTest");
++	const dependency = source.getImportDeclaration("node:fs/promises");
++	if (!handler || !dependency) return text;
++	const namespace = dependency.getNamespaceImport()?.getText();
++	const remove = namespace
++		? `${namespace}.rm`
++		: dependency.getNamedImports().find(binding => binding.getName() === "rm");
++	const removeName = typeof remove === "string" ? remove : (remove?.getAliasNode()?.getText() ?? remove?.getName());
++	if (!removeName) return text;
++	const roots = handler.getVariableDeclarations().filter(declaration =>
++		declaration
++			.getInitializer()
++			?.getDescendantsOfKind(SyntaxKind.StringLiteral)
++			.some(literal => literal.getLiteralValue() === "omp-daemon-smoke-"),
++	);
++	if (roots.length !== 1 || !Node.isIdentifier(roots[0].getNameNode())) return text;
++	const root = roots[0].getName();
++	const calls = handler
++		.getDescendantsOfKind(SyntaxKind.CallExpression)
++		.filter(call => call.getExpression().getText() === removeName && call.getArguments()[0]?.getText() === root);
++	if (calls.length !== 1) return text;
++	const call = calls[0];
++	const cleanup = call.getFirstAncestor(Node.isArrowFunction);
++	const statement = call.getParentIfKind(SyntaxKind.AwaitExpression)?.getParentIfKind(SyntaxKind.ExpressionStatement);
++	if (
++		!cleanup?.isAsync() ||
++		cleanup.getParentIfKind(SyntaxKind.ReturnStatement)?.getExpression() !== cleanup ||
++		!statement ||
++		call.getFirstAncestorByKind(SyntaxKind.ForStatement)
++	)
++		return text;
++	const options = call.getArguments()[1];
++	if (!Node.isObjectLiteralExpression(options) || options.getProperty("maxRetries")) return text;
++	const budget = source.getVariableDeclaration("SMOKE_DAEMON_EXIT_MS") ? "SMOKE_DAEMON_EXIT_MS" : "10_000";
++	statement.replaceWithText(`{
++	// Windows can retain native directory handles briefly after daemon exit.
++	const deadline = Date.now() + ${budget};
++	for (;;) {
++		try {
++			${statement.getText()}
++			break;
++		} catch (error) {
++			if (
++				process.platform !== "win32" ||
++				typeof error !== "object" ||
++				error === null ||
++				!("code" in error) ||
++				error.code !== "EBUSY" ||
++				Date.now() >= deadline
++			) throw error;
++			await Bun.sleep(25);
++		}
++	}
++}`);
++	return source.getFullText();
++}
++
 +/** Safely augment latest source. Changed, ambiguous and removed call sites stay English. */
 +export function applyLocalizationReference(
 +	targetRoot: string,
@@ -55099,13 +56248,18 @@ index 00000000..707e7630
 +	}
 +	const cliPath = "packages/coding-agent/src/cli.ts";
 +	const cliSource = writes.get(cliPath) ?? readFileSync(resolve(root, cliPath), "utf8");
-+	writes.set(cliPath, initializeLocalizationCli(cliSource));
++	writes.set(cliPath, initializeLocalizationCli(cliSource, { root, sources: writes }));
 +	const registryPath = "packages/coding-agent/src/slash-commands/builtin-registry.ts";
 +	const registrySource = writes.get(registryPath) ?? readFileSync(resolve(root, registryPath), "utf8");
 +	writes.set(registryPath, registerLanguageSlashCommand(registrySource));
 +	const interactivePath = "packages/coding-agent/src/modes/interactive-mode.ts";
 +	const interactiveSource = writes.get(interactivePath) ?? readFileSync(resolve(root, interactivePath), "utf8");
 +	writes.set(interactivePath, retainRestartLanguage(interactiveSource));
++	const daemonPath = "packages/coding-agent/src/daemon/client.ts";
++	if (existsSync(resolve(root, daemonPath))) {
++		const daemonSource = writes.get(daemonPath) ?? readFileSync(resolve(root, daemonPath), "utf8");
++		writes.set(daemonPath, retainDaemonSmokeCleanup(daemonSource));
++	}
 +	for (const [file, text] of writes) {
 +		const path = resolve(root, file);
 +		mkdirSync(dirname(path), { recursive: true });
@@ -55333,10 +56487,10 @@ index 00000000..972a53ca
 +});
 diff --git a/scripts/update-localized.test.ts b/scripts/update-localized.test.ts
 new file mode 100644
-index 00000000..6c0fc5ae
+index 00000000..510e488d
 --- /dev/null
 +++ b/scripts/update-localized.test.ts
-@@ -0,0 +1,605 @@
+@@ -0,0 +1,650 @@
 +import { describe, expect, it } from "bun:test";
 +import { execFileSync } from "node:child_process";
 +import * as fs from "node:fs/promises";
@@ -55345,6 +56499,7 @@ index 00000000..6c0fc5ae
 +import {
 +	configureRepeatedUpdates,
 +	exportSourceArchive,
++	type LocalizedInstall,
 +	parseMetadata,
 +	parseOptions,
 +	replaceLocalizedExecutable,
@@ -55367,7 +56522,7 @@ index 00000000..6c0fc5ae
 +	localeDir: path.resolve("test-install", "locales"),
 +	upstreamBase: "a".repeat(40),
 +	version: "18.13.0",
-+};
++} satisfies LocalizedInstall;
 +
 +describe("localized source update contract", () => {
 +	it("accepts stable source and portable archive requests", () => {
@@ -55494,11 +56649,11 @@ index 00000000..6c0fc5ae
 +	it("rejects multiple archive roots and case-insensitive collisions before writing files", async () => {
 +		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-source-unsafe-"));
 +		try {
-+			for (const extra of [{ "elsewhere/file": "bad" }, { "root/PACKAGE.json": "bad" }]) {
++			for (const extraPath of ["elsewhere/file", "root/PACKAGE.json"]) {
 +				const bytes = await new Bun.Archive({
 +					"root/package.json": "{}",
 +					"root/packages/coding-agent/package.json": "{}",
-+					...extra,
++					[extraPath]: "bad",
 +				}).bytes();
 +				const candidate = path.join(directory, "source");
 +				await expect(exportSourceArchive(bytes, candidate)).rejects.toThrow();
@@ -55518,11 +56673,14 @@ index 00000000..6c0fc5ae
 +		// Real fixture modules exercise the CLI's deferred UI-loading boundary.
 +		const entry = `import { isWorkerHostSelector } from "@oh-my-pi/pi-utils/worker-host";
 +import { stopPendingStartupComposer } from "./modes/startup-frame";
++import { terminalAuthMode as candidateAuthMode } from "./modes/future/terminal-auth";
++function canRestartFromTerminal() { return candidateAuthMode() === globalThis.fixture.expectedHelper; }
 +async function runWorkerEntrypoint() { globalThis.fixture.events.push("worker"); }
 +export async function runCli(argv: string[]) {
 +	// Workers must register before any asynchronous locale initialization.
 +	if (isWorkerHostSelector(argv[0])) { await runWorkerEntrypoint(argv[0]); return; }
 +	if (globalThis.fixture.language !== "ko") throw new Error("CLI consumed uninitialized locale");
++	globalThis.fixture.events.push("helper:" + canRestartFromTerminal());
 +	try { await import("./modes/startup-composer"); } finally { stopPendingStartupComposer(); }
 +}`;
 +		async function executeCandidate(
@@ -55574,7 +56732,7 @@ index 00000000..6c0fc5ae
 +				"harness.ts",
 +				`import { runCli } from "./packages/coding-agent/src/cli";
 +import { runUpdateCommand } from "./packages/coding-agent/src/cli/update-cli";
-+globalThis.fixture = { events: [], language: "en", managed: ${managed}, handled: ${handled}, savedChannel: "canary", outcome: ${JSON.stringify(scenario.outcome)}, fail: ${scenario.fail ?? false} };
++globalThis.fixture = { events: [], language: "en", expectedHelper: ${JSON.stringify(path.basename(root))}, managed: ${managed}, handled: ${handled}, savedChannel: "canary", outcome: ${JSON.stringify(scenario.outcome)}, fail: ${scenario.fail ?? false} };
 +await runCli(${JSON.stringify(worker ? ["--worker"] : [])});
 +if (!${worker} && globalThis.fixture.cleaned !== true) throw new Error("Startup cleanup was lost");
 +let outcome;
@@ -55614,6 +56772,7 @@ index 00000000..6c0fc5ae
 +				expect(await executeCandidate(root, false, false, check)).toEqual([
 +					"init:start",
 +					"init:done",
++					"helper:true",
 +					"ui:ko",
 +					"manager-check",
 +					"localized",
@@ -55651,6 +56810,14 @@ index 00000000..6c0fc5ae
 +			);
 +			await fs.writeFile(path.join(kit, "update-localized.js"), "// bundled updater");
 +			await fs.writeFile(path.join(cli, "../cli.ts"), entry);
++			const helperName = "packages/coding-agent/src/modes/future/terminal-auth.ts";
++			async function writeHelper(root: string, text: string): Promise<void> {
++				const destination = path.join(root, helperName);
++				await fs.mkdir(path.dirname(destination), { recursive: true });
++				await fs.writeFile(destination, text);
++			}
++			await writeHelper(directory, 'throw new Error("Previous root must not be inspected");');
++			await writeHelper(candidate, 'export function terminalAuthMode() { return "source"; }');
 +			await fs.writeFile(
 +				path.join(cli, "update-cli.ts"),
 +				`${manager} const VERSION = "18.13.1"; export async function runUpdateCommand(opts: unknown) { ${managerGuard} globalThis.fixture.events.push("upstream"); }`,
@@ -55661,6 +56828,8 @@ index 00000000..6c0fc5ae
 +			const repeated = path.join(directory, "next-source");
 +			const nextCli = path.join(repeated, "packages/coding-agent/src/cli");
 +			await fs.mkdir(nextCli, { recursive: true });
++			await writeHelper(repeated, 'export function terminalAuthMode() { return "next-source"; }');
++			await writeHelper(candidate, 'throw new Error("Previous source must not be inspected");');
 +			const nextEntry = path.join(nextCli, "../cli.ts");
 +			await fs.writeFile(
 +				nextEntry,
@@ -55741,6 +56910,36 @@ index 00000000..6c0fc5ae
 +				"managed-install check",
 +			);
 +			await fs.writeFile(path.join(nextCli, "update-cli.ts"), supported);
++			for (const [root, updateKit, previousRoot] of [
++				[candidate, kit, directory],
++				[repeated, undefined, candidate],
++			] as const) {
++				const entryPath = path.join(root, "packages/coding-agent/src/cli.ts");
++				const updatePath = path.join(root, "packages/coding-agent/src/cli/update-cli.ts");
++				const unchangedUpdate = await fs.readFile(updatePath, "utf8");
++				for (const invalid of [
++					{
++						text: 'globalThis.fixture.events.push("early-helper"); export function terminalAuthMode() { return "wrong"; }',
++						ambiguous: false,
++					},
++					{ text: "export function terminalAuthMode( {", ambiguous: false },
++					{ text: 'export function terminalAuthMode() { return "wrong"; }', ambiguous: true },
++				]) {
++					await fs.writeFile(entryPath, entry);
++					await writeHelper(root, invalid.text);
++					const alternate = path.join(root, helperName.replace(/\.ts$/, ".js"));
++					if (invalid.ambiguous) await fs.writeFile(alternate, invalid.text);
++					try {
++						await expect(configureRepeatedUpdates(root, updateKit, previousRoot)).rejects.toThrow();
++						expect(await fs.readFile(entryPath, "utf8")).toBe(entry);
++						expect(await fs.readFile(updatePath, "utf8")).toBe(unchangedUpdate);
++						expect(await fs.readFile(path.join(root, helperName), "utf8")).toBe(invalid.text);
++						if (invalid.ambiguous) expect(await fs.readFile(alternate, "utf8")).toBe(invalid.text);
++					} finally {
++						await fs.rm(alternate, { force: true });
++					}
++				}
++			}
 +			await fs.writeFile(nextEntry, "export async function runCli() {}");
 +			await expect(configureRepeatedUpdates(repeated, undefined, candidate)).rejects.toThrow("worker selector");
 +			expect(await fs.readFile(path.join(nextCli, "update-cli.ts"), "utf8")).toBe(supported);
@@ -55944,10 +57143,10 @@ index 00000000..6c0fc5ae
 +});
 diff --git a/scripts/update-localized.ts b/scripts/update-localized.ts
 new file mode 100644
-index 00000000..8b91cd94
+index 00000000..09335565
 --- /dev/null
 +++ b/scripts/update-localized.ts
-@@ -0,0 +1,740 @@
+@@ -0,0 +1,745 @@
 +#!/usr/bin/env bun
 +import { createHash, randomUUID } from "node:crypto";
 +import * as fs from "node:fs/promises";
@@ -56422,7 +57621,8 @@ index 00000000..8b91cd94
 +		} else {
 +			const guard = call.getFirstAncestorByKind(SyntaxKind.IfStatement);
 +			if (
-+				guard?.getParent() !== handler.getBody() ||
++				!guard ||
++				guard.getParent() !== handler.getBody() ||
 +				guard.getText().replace(/\s+/g, "") !==
 +					`if(await${dispatcherName}(${parameter.getText()},${versionName}))return;`
 +			) {
@@ -56483,7 +57683,7 @@ index 00000000..8b91cd94
 +		}
 +	}
 +	const entryPath = path.join(candidate, "packages/coding-agent/src/cli.ts");
-+	const entry = initializeLocalizationCli(await fs.readFile(entryPath, "utf8"));
++	const entry = initializeLocalizationCli(await fs.readFile(entryPath, "utf8"), { root: candidate });
 +	await fs.writeFile(cliPath, source.getFullText());
 +	await fs.writeFile(entryPath, entry);
 +}
@@ -56620,7 +57820,11 @@ index 00000000..8b91cd94
 +			typeof collabManifest.scripts?.["gen:export-viewer"] === "string"
 +		) {
 +			// Generate hosted metadata before localization changes its published asset hash.
-+			await command([metadata.bunPath, "--cwd=packages/collab-web", "run", "gen:export-viewer", "--write"], candidate, env);
++			await command(
++				[metadata.bunPath, "--cwd=packages/collab-web", "run", "gen:export-viewer", "--write"],
++				candidate,
++				env,
++			);
 +		}
 +		const result = applyLocalizationReference(candidate, reference);
 +		console.log(
@@ -56688,3 +57892,28 @@ index 00000000..8b91cd94
 +		process.exitCode = 1;
 +	}
 +}
+diff --git a/scripts/web-bench/bench.ts b/scripts/web-bench/bench.ts
+index 5200f26f..2b37ca88 100644
+--- a/scripts/web-bench/bench.ts
++++ b/scripts/web-bench/bench.ts
+@@ -410,7 +410,7 @@ function g4(expected: string, off: Replay, on: Replay, gold: GoldFile): boolean
+ 	const embedded = ({ output }: Replay) =>
+ 		expected === "js-shell" &&
+ 		output.verdict === "js-shell" &&
+-		output.strategy?.includes("embedded") &&
++		(output.strategy?.includes("embedded") ?? false) &&
+ 		goldPasses(output, gold.browser?.must.length ? gold.browser : gold);
+ 	return (
+ 		!off.browsed &&
+diff --git a/tsconfig.tools.json b/tsconfig.tools.json
+index f0426ac9..e907f69f 100644
+--- a/tsconfig.tools.json
++++ b/tsconfig.tools.json
+@@ -1,7 +1,6 @@
+ {
+ 	"extends": "./tsconfig.base.json",
+ 	"compilerOptions": {
+-		"composite": true,
+ 		"noEmit": true,
+ 		"emitDeclarationOnly": false,
+ 		"allowImportingTsExtensions": true

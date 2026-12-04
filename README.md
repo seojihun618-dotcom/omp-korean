@@ -2,22 +2,24 @@
 
 Windows x64 및 macOS Apple Silicon·Intel용 omp 언어팩 배포판입니다. **기본 실행은 영어**이며, `OMP_LANG=ko`로 한국어를 선택할 수 있습니다. 한국어 번역은 편집 가능한 외부 팩으로 제공합니다. 공식 omp가 언어팩을 읽는 것은 아니므로 **언어팩 지원 실행 파일을 함께 설치**합니다.
 
-- 최신 배포: **[19.4.1-ko.1](https://github.com/seojihun618-dotcom/omp-korean/releases/tag/v19.4.1-ko.1)**
+- 최신 배포: **[19.4.1-ko.2 — 19.4.3 업데이트 오류 수정](https://github.com/seojihun618-dotcom/omp-korean/releases/tag/v19.4.1-ko.2)**
 - 기반 omp: **19.4.1**
-- 지원 대상: **Windows x64 / Windows PowerShell 5.1 이상**, **macOS arm64·x64**. 세 플랫폼 빌드·설치 검사를 통과했습니다. [검증 결과](https://github.com/seojihun618-dotcom/omp-korean/actions/runs/46818107924)
+- 지원 대상: **Windows x64 / Windows PowerShell 5.1 이상**, **macOS arm64·x64**. macOS 실제 빌드·설치 성공 여부는 해당 릴리스의 Actions 결과를 확인하세요.
 - 일반 사용자 실행: Bun·Node.js·Git 설치 불필요
 - 원본 프로젝트: <https://github.com/can1357/oh-my-pi>
 
 공식 프로젝트의 한국어 지원 릴리스가 아닌 별도 포크입니다. 모델 답변, 외부 도구 출력과 서비스 오류 원문까지 자동 번역하지는 않습니다.
 
-## 이번 버전의 주요 변경
+## 이번 버전: 19.4.3 업데이트 오류 수정
 
-- 공식 OMP **19.4.1** 기반으로 갱신했습니다.
-- HTML 뷰어 정보를 번역 전 원본에서 생성해 소스 업데이트 실패를 수정했습니다.
-- 새 Windows 네이티브 파일명을 지원하고 패키지 버전·무결성 검증을 유지합니다.
+**동봉된 실행 파일은 `omp/19.4.1`입니다. 이 릴리즈는 업데이트 킷 수정판이며, 설치 후 `omp update`를 실행해야 최신 공식 안정판 기반 한국어판으로 갱신됩니다.**
+
+- 새 ACP 모듈을 조기 UI 로딩으로 오판하던 업데이트 오류를 수정했습니다.
+- import 별칭·기본·namespace import와 worker 반환 형태 변경을 처리하며 초기화 순서 검사를 유지합니다.
+- 새 daemon 구조에서도 Windows 임시 폴더의 제한된 잠금 해제 대기를 유지합니다.
 - 외부 언어팩 **10,789개 항목**과 사용자 언어팩·인증·설정·세션 보존 정책은 그대로입니다.
 
-[변경 사항과 배포 파일](https://github.com/seojihun618-dotcom/omp-korean/releases/tag/v19.4.1-ko.1)
+[변경 사항과 배포 파일](https://github.com/seojihun618-dotcom/omp-korean/releases/tag/v19.4.1-ko.2)
 
 ## 사용자가 설치하는 방법
 
@@ -40,7 +42,7 @@ GitHub Actions가 생성한 **Releases의 install.ps1**에는 해당 저장소 �
 
 기본 설치 경로는 `%LOCALAPPDATA%\omp-korean`입니다. 공식 `%LOCALAPPDATA%\omp` 실행 파일과 인증·설정·세션 데이터는 수정하지 않습니다. 기존 외부 `ko.json` 수정 사항도 유지합니다. 이 배포판은 공식판과 기존 사용자 데이터를 공유하므로 처음 사용하는 사람은 별도로 모델 인증이 필요합니다.
 
-설치 후 터미널을 완전히 닫았다가 다시 열고 확인하세요.
+설치 후 터미널을 완전히 닫았다가 다시 열고 `omp update`로 최신 버전을 설치한 뒤 확인하세요.
 
 ```powershell
 (Get-Command omp).Source
@@ -56,7 +58,7 @@ omp --help
 
 ### Windows: ZIP으로 직접 사용
 
-Releases에서 `omp-korean-19.4.1-ko.1-windows-x64.zip`을 내려받아 압축을 풀고, 해당 폴더에서 실행합니다.
+Releases에서 `omp-korean-19.4.1-ko.2-windows-x64.zip`을 내려받아 압축을 풀고, 해당 폴더에서 실행합니다.
 
 ```powershell
 .\omp.exe
@@ -66,7 +68,7 @@ Releases에서 `omp-korean-19.4.1-ko.1-windows-x64.zip`을 내려받아 압축�
 
 ### macOS: 터미널로 설치
 
-Apple Silicon은 `arm64`, Intel 맥은 `x64` 파일을 자동 선택합니다.
+**해당 버전의 macOS 파일이 포함된 릴리스가 게시된 후** 사용할 수 있습니다. Apple Silicon은 `arm64`, Intel 맥은 `x64` 파일을 자동 선택합니다.
 
 ```sh
 curl -fL https://github.com/seojihun618-dotcom/omp-korean/releases/latest/download/install.sh -o install-omp-korean.sh
@@ -81,7 +83,7 @@ OMP_LANG=ko omp
 
 다른 위치에는 `OMP_INSTALL_DIR`와 `OMP_BIN_DIR`를 절대 경로로 지정할 수 있습니다. 기존 한국어·영어 외부 팩은 재설치 시 그대로 보존합니다. 체크섬·아카이브 경로·파일 종류·실제 실행 검증을 통과한 파일만 설치합니다.
 
-직접 실행하려면 Releases의 `omp-korean-19.4.1-ko.1-macos-arm64.tar.gz` 또는 `omp-korean-19.4.1-ko.1-macos-x64.tar.gz`를 별도 폴더에 풀고 `OMP_LANG=ko ./omp`를 실행하세요. `omp`, `locales/`, `update/`를 함께 유지하세요.
+직접 실행하려면 Releases의 `omp-korean-19.4.1-ko.2-macos-arm64.tar.gz` 또는 `omp-korean-19.4.1-ko.2-macos-x64.tar.gz`를 별도 폴더에 풀고 `OMP_LANG=ko ./omp`를 실행하세요. `omp`, `locales/`, `update/`를 함께 유지하세요.
 
 ## 언어팩은 어떻게 적용되나요?
 
@@ -175,7 +177,7 @@ build/                       재빌드 작업 폴더, Git 추적 제외
 
 1. 빈 GitHub 저장소를 만들고 이 폴더의 저장소 파일을 올립니다. `.github`와 `.gitignore`도 포함하세요.
 2. GitHub Actions 사용을 허용합니다. Windows x64, macOS arm64, macOS x64의 기본 러너에서 각각 빌드·실행·설치를 검증합니다.
-3. `release.json`과 같은 버전의 태그 **`v19.4.1-ko.1`**을 push합니다.
+3. `release.json`과 같은 버전의 태그 **`v19.4.1-ko.2`**을 push합니다.
 4. 세 빌드가 모두 통과해야 하나의 Release에 Windows ZIP·설치기·매니페스트·체크섬, macOS 두 아키텍처의 tar.gz·매니페스트·체크섬과 `install.sh`를 함께 게시합니다. 하나라도 실패하면 게시하지 않습니다.
 5. 게시된 Releases의 설치 스크립트 URL을 사용자에게 안내합니다.
 
@@ -187,8 +189,8 @@ git commit -m "Publish Korean language-pack distribution"
 git branch -M main
 git remote add origin https://github.com/OWNER/REPO.git
 git push -u origin main
-git tag v19.4.1-ko.1
-git push origin v19.4.1-ko.1
+git tag v19.4.1-ko.2
+git push origin v19.4.1-ko.2
 ```
 
 자동 게시에는 워크플로의 `contents: write` 권한이 필요합니다. 저장소·조직 정책이 이를 차단하면 권한 정책을 확인하세요. 개인 토큰이나 모델 API 키를 저장소에 넣을 필요는 없습니다.
