@@ -26559,10 +26559,10 @@ index 0000000..a3093a7
 +}
 diff --git a/packages/coding-agent/test/slash-commands/language.test.ts b/packages/coding-agent/test/slash-commands/language.test.ts
 new file mode 100644
-index 0000000..0e7cd6b
+index 0000000..0fea148
 --- /dev/null
 +++ b/packages/coding-agent/test/slash-commands/language.test.ts
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,70 @@
 +import { afterEach, describe, expect, it } from "bun:test";
 +import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 +import { tmpdir } from "node:os";
@@ -26585,7 +26585,11 @@ index 0000000..0e7cd6b
 +			const labels: string[] = [];
 +			const runtime = {
 +				ctx: {
-+					composer: { setText() {} },
++					composer: {
++						clearDraft(options: { recall: boolean }) {
++							expect(options.recall).toBe(false);
++						},
++					},
 +					async restart() {
 +						const child = Bun.spawnSync(
 +							[
@@ -51050,10 +51054,10 @@ index 0000000..f482df8
 +}
 diff --git a/scripts/reapply-localization.test.ts b/scripts/reapply-localization.test.ts
 new file mode 100644
-index 0000000..34d4418
+index 0000000..3855deb
 --- /dev/null
 +++ b/scripts/reapply-localization.test.ts
-@@ -0,0 +1,1893 @@
+@@ -0,0 +1,1890 @@
 +import { describe, expect, it } from "bun:test";
 +import { execFileSync } from "node:child_process";
 +import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -51304,9 +51308,7 @@ index 0000000..34d4418
 +	const registry = compile(readFileSync(resolve(root, registryFile), "utf8"));
 +	const language = compile(readFileSync(resolve(root, languageFile), "utf8"));
 +	const restart = compile(readFileSync(resolve(root, interactiveFile), "utf8"));
-+	const draft = compile(
-+		readFileSync(resolve(import.meta.dir, "../packages/coding-agent/src/slash-commands/helpers/draft.ts"), "utf8"),
-+	);
++	const draft = resolve(import.meta.dir, "../packages/coding-agent/src/slash-commands/helpers/draft.ts");
 +	const harness = resolve(root, "language-harness.cjs");
 +	writeFileSync(
 +		harness,
@@ -51325,8 +51327,7 @@ index 0000000..34d4418
 +	return exports;
 +}
 +const i18n = { t: key => key };
-+const helpers = load(${JSON.stringify(draft)}, { "@oh-my-pi/pi-utils/i18n": i18n,
-+	"../../modes/view-model/prompt/composer-attachments": { shiftImageMarkers: text => text } });
++const helpers = require(${JSON.stringify(draft)});
 +const language = load(${JSON.stringify(language)}, { "@oh-my-pi/pi-utils/i18n": i18n, "./helpers/draft": helpers });
 +const registry = load(${JSON.stringify(registry)}, { "./builtin-language": language,
 +	"./builtin-control": { BUILTIN_CONTROL_SLASH_COMMANDS: [{ name: "upstream" }] } });
@@ -51338,7 +51339,7 @@ index 0000000..34d4418
 +const commands = registry.BUILTIN_SLASH_COMMANDS_INTERNAL;
 +const command = commands.find(command => command.name === "language");
 +const runtime = { ctx: {
-+	composer: { setText: text => events.push(["editor", text]) },
++	composer: { clearDraft: options => events.push(["clearDraft", options]) },
 +	showWarning: () => events.push(["warning"]),
 +	restart: () => mode.restart(),
 +} };
@@ -52057,10 +52058,10 @@ index 0000000..34d4418
 +						["warning"],
 +						["warning"],
 +						["warning"],
-+						["editor", ""],
++						["clearDraft", { recall: false }],
 +						["exec", ["env", "OMP_LANG=ko", "omp", "--resume", "session.json"]],
 +						["spawn", ["omp", "--resume", "session.json"], "ko"],
-+						["editor", ""],
++						["clearDraft", { recall: false }],
 +						["exec", ["env", "OMP_LANG=en", "omp", "--resume", "session.json"]],
 +						["spawn", ["omp", "--resume", "session.json"], "en"],
 +					],
