@@ -2,26 +2,23 @@
 
 Windows x64 및 macOS Apple Silicon·Intel용 omp 언어팩 배포판입니다. **기본 실행은 영어**이며, `OMP_LANG=ko`로 한국어를 선택할 수 있습니다. 한국어 번역은 편집 가능한 외부 팩으로 제공합니다. 공식 omp가 언어팩을 읽는 것은 아니므로 **언어팩 지원 실행 파일을 함께 설치**합니다.
 
-- 최신 배포: **[19.4.1-ko.2 — 19.4.3 업데이트 오류 수정](https://github.com/seojihun618-dotcom/omp-korean/releases/tag/v19.4.1-ko.2)**
-- 기반 omp: **19.4.1**
-- 지원 대상: **Windows x64 / Windows PowerShell 5.1 이상**, **macOS arm64·x64**. 세 플랫폼 빌드·설치 검사를 통과했습니다. [검증 결과](https://github.com/seojihun618-dotcom/omp-korean/actions/runs/47326484031)
+- 최신 배포 **[19.8.14-ko.1](https://github.com/seojihun618-dotcom/omp-korean/releases/tag/v19.8.14-ko.1)**
+- 기반 omp: **19.8.14**
+- 지원 대상: **Windows x64 / Windows PowerShell 5.1 이상**, **macOS arm64·x64**.
 - 일반 사용자 실행: Bun·Node.js·Git 설치 불필요
 - 원본 프로젝트: <https://github.com/can1357/oh-my-pi>
 
 공식 프로젝트의 한국어 지원 릴리스가 아닌 별도 포크입니다. 모델 답변, 외부 도구 출력과 서비스 오류 원문까지 자동 번역하지는 않습니다.
 
-## 이번 버전: 19.4.3 업데이트 오류 수정
+## 19.8.14에서 달라진 점
 
-**동봉된 실행 파일은 `omp/19.4.1`입니다. 이 릴리즈는 업데이트 킷 수정판이며, 설치 후 `omp update`를 실행해야 최신 공식 안정판 기반 한국어판으로 갱신됩니다.**
+이번에는 **19.8.14 실행 파일을 바로 설치**합니다. 이전 수정판과 달리 설치 후 별도로 `omp update`를 실행할 필요가 없습니다. `omp --version`으로 `omp/19.8.14`를 확인하세요.
 
-- 새 ACP 모듈을 조기 UI 로딩으로 오판하던 업데이트 오류를 수정했습니다.
-- import 별칭·기본·namespace import와 worker 반환 형태 변경을 처리하며 초기화 순서 검사를 유지합니다.
-- 새 daemon 구조에서도 Windows 임시 폴더의 제한된 잠금 해제 대기를 유지합니다.
-- 외부 언어팩 **10,789개 항목**과 사용자 언어팩·인증·설정·세션 보존 정책은 그대로입니다.
+- **업데이트 호환성 개선** — 공식 OMP에서 관리형 설치 검사 순서나 변수명이 바뀌어도 보호 동작이 확인되면 업데이트를 계속합니다.
+- **교체 전 두 가지 설치 방식 확인** — 새 실행 파일로 관리형 설치의 안내와 포터블 설치의 잘못된 정보 거부 동작을 확인합니다. 하나라도 실패하면 기존 실행 파일을 유지합니다.
+- **한국어 표시 범위** — 영어·한국어 언어팩은 각각 10,789개 항목으로 이전 공개판과 같습니다. 문구와 문맥이 일치하는 번역을 적용하고 새 문구와 바뀐 문구는 영어 원문으로 표시합니다.
 
-공개 Windows 설치 주소에서 설치 후 `omp update`로 **19.4.3 전환과 한영 명령 8개·언어팩 보존을 확인**했습니다.
-
-[변경 사항과 배포 파일](https://github.com/seojihun618-dotcom/omp-korean/releases/tag/v19.4.1-ko.2)
+[릴리즈 노트와 다운로드](https://github.com/seojihun618-dotcom/omp-korean/releases/tag/v19.8.14-ko.1)
 
 ## 사용자가 설치하는 방법
 
@@ -44,11 +41,10 @@ GitHub Actions가 생성한 **Releases의 install.ps1**에는 해당 저장소 �
 
 기본 설치 경로는 `%LOCALAPPDATA%\omp-korean`입니다. 공식 `%LOCALAPPDATA%\omp` 실행 파일과 인증·설정·세션 데이터는 수정하지 않습니다. 기존 외부 `ko.json` 수정 사항도 유지합니다. 이 배포판은 공식판과 기존 사용자 데이터를 공유하므로 처음 사용하는 사람은 별도로 모델 인증이 필요합니다.
 
-설치 후 터미널을 완전히 닫았다가 다시 열고 `omp update`로 최신 버전을 설치한 뒤 확인하세요.
+설치 후 터미널을 완전히 닫았다가 다시 열고 확인하세요.
 
 ```powershell
 (Get-Command omp).Source
-omp update
 omp --version
 omp --help
 ```
@@ -61,7 +57,7 @@ omp --help
 
 ### Windows: ZIP으로 직접 사용
 
-Releases에서 `omp-korean-19.4.1-ko.2-windows-x64.zip`을 내려받아 압축을 풀고, 해당 폴더에서 실행합니다.
+Releases에서 `omp-korean-19.8.14-ko.1-windows-x64.zip`을 내려받아 압축을 풀고, 해당 폴더에서 실행합니다.
 
 ```powershell
 .\omp.exe
@@ -86,7 +82,7 @@ OMP_LANG=ko omp
 
 다른 위치에는 `OMP_INSTALL_DIR`와 `OMP_BIN_DIR`를 절대 경로로 지정할 수 있습니다. 기존 한국어·영어 외부 팩은 재설치 시 그대로 보존합니다. 체크섬·아카이브 경로·파일 종류·실제 실행 검증을 통과한 파일만 설치합니다.
 
-직접 실행하려면 Releases의 `omp-korean-19.4.1-ko.2-macos-arm64.tar.gz` 또는 `omp-korean-19.4.1-ko.2-macos-x64.tar.gz`를 별도 폴더에 풀고 `OMP_LANG=ko ./omp`를 실행하세요. `omp`, `locales/`, `update/`를 함께 유지하세요.
+직접 실행하려면 Releases의 `omp-korean-19.8.14-ko.1-macos-arm64.tar.gz` 또는 `omp-korean-19.8.14-ko.1-macos-x64.tar.gz`를 별도 폴더에 풀고 `OMP_LANG=ko ./omp`를 실행하세요. `omp`, `locales/`, `update/`를 함께 유지하세요.
 
 ## 언어팩은 어떻게 적용되나요?
 
@@ -145,6 +141,8 @@ HTML 내보내기·통계·협업 화면은 서로 독립된 한글화 묶음입
 
 업데이트에는 인터넷 연결과 소스·의존성·빌드를 위한 추가 디스크 공간이 필요합니다. 포터블 배포에는 Bun을 포함하므로 Bun·Node.js·Git을 별도로 설치할 필요가 없습니다. 실행 파일 옆의 **`update` 폴더를 유지**하세요. 새 실행 파일의 버전, 한국어·영어 실행, 외부 언어팩 적용을 확인한 뒤 교체합니다. 다운로드·빌드·검증 실패 시 기존 한글판을 유지하며 공식 영어판을 대신 설치하지 않습니다. 이전 실행 파일 백업과 작업 소스는 설치 폴더에 남습니다.
 
+새 실행 파일을 설치하기 전에 임시 폴더에서 `update --check`를 두 번 실행합니다. 관리형 설치에서는 관리 앱을 안내하고, 포터블 설치에서는 한국어판 업데이트 도구가 잘못된 설치 정보를 거부하는지 확인합니다. 두 검사 중 하나라도 실패하면 기존 실행 파일을 유지합니다.
+
 업데이트 잠금은 실행 중인 프로세스의 소유권을 확인합니다. 이전 업데이트 프로세스가 종료되어 남긴 잠금은 복구하며, 실행 중인 업데이트의 잠금은 해제하지 않습니다. Windows 배포 설치기로 다시 설치할 때는 실행 파일과 함께 업데이트 메타데이터도 갱신하고, 이전 작업 소스와 사용자 언어팩은 유지합니다.
 
 외부 언어팩·인증·설정·세션은 보존합니다. 기존 사용자 번역은 설치기로 재설치할 때도 유지되므로 새 번역을 받으려면 본인 수정본을 백업하고 비교·병합하세요. 안정 채널만 지원합니다. 이 동작은 **18.13.1-ko.3부터** 제공하며, 그보다 이전 배포판 사용자는 현재 배포판의 설치기 또는 ZIP으로 먼저 교체해야 합니다. 향후 원본의 빌드·업데이트 구조가 호환되지 않으면 업데이트를 중단하고 기존 버전을 유지합니다.
@@ -180,7 +178,7 @@ build/                       재빌드 작업 폴더, Git 추적 제외
 
 1. 빈 GitHub 저장소를 만들고 이 폴더의 저장소 파일을 올립니다. `.github`와 `.gitignore`도 포함하세요.
 2. GitHub Actions 사용을 허용합니다. Windows x64, macOS arm64, macOS x64의 기본 러너에서 각각 빌드·실행·설치를 검증합니다.
-3. `release.json`과 같은 버전의 태그 **`v19.4.1-ko.2`**을 push합니다.
+3. `release.json`과 같은 버전의 태그 **`v19.8.14-ko.1`**을 push합니다.
 4. 세 빌드가 모두 통과해야 하나의 Release에 Windows ZIP·설치기·매니페스트·체크섬, macOS 두 아키텍처의 tar.gz·매니페스트·체크섬과 `install.sh`를 함께 게시합니다. 하나라도 실패하면 게시하지 않습니다.
 5. 게시된 Releases의 설치 스크립트 URL을 사용자에게 안내합니다.
 
@@ -192,8 +190,8 @@ git commit -m "Publish Korean language-pack distribution"
 git branch -M main
 git remote add origin https://github.com/OWNER/REPO.git
 git push -u origin main
-git tag v19.4.1-ko.2
-git push origin v19.4.1-ko.2
+git tag v19.8.14-ko.1
+git push origin v19.8.14-ko.1
 ```
 
 자동 게시에는 워크플로의 `contents: write` 권한이 필요합니다. 저장소·조직 정책이 이를 차단하면 권한 정책을 확인하세요. 개인 토큰이나 모델 API 키를 저장소에 넣을 필요는 없습니다.
@@ -218,7 +216,7 @@ macOS 산출물은 `omp-korean-<version>-macos-<arch>.tar.gz`, `release-macos-<a
 
 결과물은 `release/`에 생성됩니다. 같은 폴더의 ZIP, `SHA256SUMS`, `release.json`, **저장소 주소가 지정된 `install.ps1`**을 하나의 GitHub Release에 함께 첨부하세요. 소스 원본 `install.ps1`이나 저장소가 지정되지 않은 초기 로컬 산출물은 온라인 설치 시 `-Repository OWNER/REPO`를 명시해야 합니다. GitHub Actions 또는 위 명령으로 생성한 주소 지정 스크립트를 게시하는 것이 가장 간단합니다.
 
-로컬 Windows 배포본의 ZIP·실행·외부 팩·오프라인 설치를 다시 검사하려면 Python 3.11 이상에서 `python scripts/verify-release.py build/release-19.4.1/artifact-verification`을 실행하세요. 실제 설치본과 사용자 PATH는 변경하지 않으며, `update --check`에는 인터넷 연결이 필요합니다.
+로컬 Windows 배포본의 ZIP·실행·외부 팩·오프라인 설치를 다시 검사하려면 Python 3.11 이상에서 `python scripts/verify-release.py build/release-19.8.14/artifact-verification`을 실행하세요. 실제 설치본과 사용자 PATH는 변경하지 않으며, `update --check`에는 인터넷 연결이 필요합니다.
 
 ```powershell
 # 내려받은 설치 스크립트 원본을 명시적 저장소로 실행하는 예
